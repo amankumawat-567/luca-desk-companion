@@ -107,7 +107,7 @@ Most of it doesn't depend on the board, so it has tests that run on a computer. 
 
 ## Credits
 
-- The board support started from the open-source [Cheeko Gotchi SDK](https://github.com/ALTIO-AI-PRIVATE-LIMITED/cheeko-gotchi) by ALTIO AI. The SDK is still in this repository, with [its own README](docs/cheeko-sdk.md); Luca doesn't use its app framework.
+- The board support started from the open-source [Cheeko Gotchi SDK](https://github.com/ALTIO-AI-PRIVATE-LIMITED/cheeko-gotchi) by ALTIO AI. Its display driver and hardware test are included here; Luca doesn't use its app framework.
 - Inspired by [Deskimon](https://creative-chance.com/) by Creative Chance. Luca is a separate project, with its own code, eyes and sounds.
 - Graphics by [LVGL](https://lvgl.io/); lettering in [Montserrat](https://github.com/JulietaUla/Montserrat).
 

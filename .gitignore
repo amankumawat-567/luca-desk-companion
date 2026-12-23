@@ -27,3 +27,24 @@ demo/out/
 # --- Python ---
 __pycache__/
 *.pyc
+
+# --- Cheeko Gotchi SDK: kept locally, not part of Luca ---
+# Upstream: https://github.com/ALTIO-AI-PRIVATE-LIMITED/cheeko-gotchi
+/SKILL.md
+/boards/
+/cloud/
+/demo/
+/examples/
+/schemas/
+/sdk/
+/tools/
+/docs/cheeko-sdk.md
+/docs/guides/
+/docs/product/
+/docs/sdk/
+/firmware/animated_face_demo/
+/firmware/cheekoai_base/
+/firmware/screen_grid/
+
+# --- Duplicate of the files beside it ---
+/docs/sounds/*.zip
