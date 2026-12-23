@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Luca setup</title>
+<style>
+body{margin:0;background:#100b08;color:#fff1e4;font:17px/1.45 system-ui,sans-serif}
+main{max-width:360px;margin:0 auto;padding:32px 20px}
+.eyes{display:flex;gap:10px;margin-bottom:20px}
+.eyes i{width:36px;height:44px;border-radius:14px;background:#ff9b49}
+h1{font-size:24px;margin:0 0 6px}
+p{margin:0 0 20px;color:#b89c88}
+label{display:block;margin:16px 0 6px}
+select,input,button{width:100%;box-sizing:border-box;font:inherit;padding:13px;border:0;border-radius:12px}
+select,input{background:#36261b;color:#fff1e4}
+button{margin-top:24px;background:#ff9b49;color:#100b08;font-weight:600}
+.show{display:flex;gap:10px;align-items:center;color:#b89c88}
+.show input{width:20px;height:20px}
+[hidden]{display:none}
+</style>
+<main>
+<div class="eyes" aria-hidden="true"><i></i><i></i></div>
+<form id="form">
+<h1>Let Luca set its own clock</h1>
+<p>Luca joins your Wi-Fi briefly to check the time, then switches it off again.</p>
+<label for="net">Wi-Fi network</label>
+<select id="net"><option value="">Other…</option></select>
+<div id="other"><label for="ssid">Network name</label><input id="ssid" maxlength="32" autocapitalize="off" autocorrect="off"></div>
+<label for="pass">Password</label>
+<input id="pass" type="password" maxlength="63" autocapitalize="off" autocorrect="off">
+<label class="show"><input id="show" type="checkbox">Show password</label>
+<button>Save</button>
+<p id="err" role="alert" style="margin-top:14px;color:#fff1e4"></p>
+</form>
+<div id="done" hidden><h1>Look at Luca</h1><p>It's joining your Wi-Fi now, and will show whether it worked. You can close this page.</p></div>
+</main>
+<script>
+// The phone's time zone as a POSIX TZ string, e.g. "<+0530>-5:30", with
+// daylight saving rules worked out from this year's two changes.
+function posixTZ(){
+  const pad=n=>String(n).padStart(2,'0'), east=t=>-new Date(t).getTimezoneOffset();
+  const name=o=>{const a=Math.abs(o);return '<'+(o<0?'-':'+')+pad(a/60|0)+(a%60?pad(a%60):'')+'>'};
+  const val=o=>{const a=Math.abs(o);return (o>0?'-':'')+(a/60|0)+(a%60?':'+pad(a%60):'')};
+  const now=Date.now(), start=Date.UTC(new Date().getUTCFullYear(),0,1), H=3600e3, changes=[];
+  for(let t=start;t<start+365*24*H;t+=24*H){
+    if(east(t)===east(t+24*H)) continue;
+    let a=t,b=t+24*H;
+    while(b-a>60e3){const m=a+Math.floor((b-a)/120e3)*60e3;if(east(m)===east(a))a=m;else b=m}
+    changes.push({at:b,from:east(a),to:east(b)});
+  }
+  if(changes.length!==2) return name(east(now))+val(east(now));
+  const rule=c=>{
+    const d=new Date(c.at+c.from*60e3), day=d.getUTCDate();
+    const last=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();
+    const week=day+7>last?5:Math.ceil(day/7), h=d.getUTCHours(), m=d.getUTCMinutes();
+    return 'M'+(d.getUTCMonth()+1)+'.'+week+'.'+d.getUTCDay()+'/'+h+(m?':'+pad(m):'');
+  };
+  const on=changes.find(c=>c.to>c.from), off=changes.find(c=>c.to<c.from);
+  return name(on.from)+val(on.from)+name(on.to)+val(on.to)+','+rule(on)+','+rule(off);
+}
+if(typeof document!=='undefined'){
+  const $=id=>document.getElementById(id), net=$('net');
+  const pick=()=>{$('other').hidden=net.value!==''};
+  net.onchange=pick;
+  $('show').onchange=e=>{$('pass').type=e.target.checked?'text':'password'};
+  fetch('/networks').then(r=>r.json()).then(list=>{
+    list.forEach((n,i)=>{const o=document.createElement('option');o.value=o.textContent=n;net.insertBefore(o,net.lastElementChild)});
+    net.selectedIndex=0;pick();
+  }).catch(()=>{});
+  $('form').onsubmit=e=>{
+    e.preventDefault();
+    const ssid=net.value||$('ssid').value, pass=$('pass').value;
+    if(!ssid) return $('err').textContent='Type the name of your network.';
+    if(pass&&pass.length<8) return $('err').textContent='Wi-Fi passwords have at least 8 characters.';
+    fetch('/save',{method:'POST',body:new URLSearchParams({ssid,pass,tz:posixTZ()})})
+      .then(r=>{if(!r.ok)throw 0;$('form').hidden=true;$('done').hidden=false})
+      .catch(()=>{$('err').textContent="That didn't reach Luca. Check you're still on its network, then try again."});
+  };
+}
+</script>
+</html>
