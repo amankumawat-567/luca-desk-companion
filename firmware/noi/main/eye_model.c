@@ -3,10 +3,6 @@
 #include <math.h>
 #include <string.h>
 
-// Noi's own eye colour — the PRD is explicit that Noi uses its own shape,
-// colour and sounds rather than copying Deskimon's.
-#define NOI_EYE_COLOR 0x4FE0C8
-
 static void px_add(uint8_t *px, float a) {
   if (a <= 0.0f) return;
   int v = *px + (int)(a * 255.0f + 0.5f);
@@ -184,4 +180,9 @@ void eye_create(eye_t *eye, lv_obj_t *parent, int socket_cx, int socket_cy, floa
 void eye_set_params(eye_t *eye, const eye_params_t *p) {
   eye->params = *p;
   eye_render(eye);
+}
+
+void eye_show(eye_t *eye, bool show) {
+  if (show) lv_obj_clear_flag(eye->canvas, LV_OBJ_FLAG_HIDDEN);
+  else lv_obj_add_flag(eye->canvas, LV_OBJ_FLAG_HIDDEN);
 }

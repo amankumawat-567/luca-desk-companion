@@ -29,6 +29,7 @@
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "driver/i2s_std.h"
+#include "driver/ledc.h"
 #include "driver/spi_master.h"
 #include "esp_lcd_jd9853.h"
 #include "esp_lcd_panel_io.h"
@@ -46,7 +47,10 @@
 
 #include "eye_model.h"
 #include "mood_player.h"
+#include "power_button.h"
+#include "settings.h"
 #include "shake_detector.h"
+#include "ui.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -58,6 +62,10 @@ static const char *TAG = "cheeko-noi";
 // Pin map — Cheeko Gotchi v1.2 (same board as firmware/hardware_test)
 // ---------------------------------------------------------------------------
 #define PIN_POWER_OFF 2  // driving this HIGH cuts the power
+// Active high. The board notes put the power key on GPIO3 and the touch
+// interrupt here, but on this unit GPIO3 stays at 0V and presses show up on
+// GPIO1 (measured). Holding the key cuts power in hardware.
+#define PIN_POWER_KEY 1
 #define PIN_PA_CTRL 4
 #define PIN_I2S_MCLK 5
 #define PIN_I2S_DOUT 6
@@ -72,6 +80,8 @@ static const char *TAG = "cheeko-noi";
 #define PIN_I2S_BCLK 15
 #define PIN_I2S_LRCK 16
 #define PIN_LCD_RST 17
+#define PIN_VOLUME_DOWN 39  // active low
+#define PIN_VOLUME_UP 40    // active low
 
 #define CST810_ADDR 0x15
 #define ES8311_ADDR 0x18
@@ -176,12 +186,22 @@ static void i2c_init(void) {
   s_dev_es8311 = i2c_add(ES8311_ADDR);
   s_dev_accel = i2c_add(LIS2DH12_ADDR);
 }
+// Reads the finger's position in screen coordinates (296x240, as viewed).
+//
+// The touch panel's axes are swapped and skewed against the display's. This
+// is the 3-point calibration firmware/hardware_test measured on this unit
+// (raw -> portrait panel), followed by LVGL's 90 degree rotation. Another
+// unit may be a few pixels off.
 static bool touch_read(int *x, int *y) {
   uint8_t d[5] = {0};
   if (!i2c_read_regs(s_dev_cst810, 0x02, d, sizeof(d))) return false;
   if ((d[0] & 0x0f) == 0) return false;
-  *x = ((d[1] & 0x0f) << 8) | d[2];
-  *y = ((d[3] & 0x0f) << 8) | d[4];
+  float rx = ((d[1] & 0x0f) << 8) | d[2];
+  float ry = ((d[3] & 0x0f) << 8) | d[4];
+  float panel_x = -0.0199f * rx + 0.9347f * ry + 7.24f;
+  float panel_y = -0.9184f * rx - 0.1291f * ry + 287.24f;
+  *x = (int)(LCD_H_RES - 1 - panel_y);
+  *y = (int)panel_x;
   return true;
 }
 
@@ -254,9 +274,6 @@ static int s_last_x, s_last_y;
 // Call once per loop iteration with the current raw touch reading. Returns
 // the gesture just recognised, at most one per contact: a pat as soon as it's
 // certain, a swipe on release.
-//
-// TODO(Phase 3): swipe directions are in raw panel axes, which are rotated
-// from the screen's. Nothing uses them yet; map them before the settings page.
 static gesture_t gesture_poll(bool touched, int x, int y, uint32_t now_ms) {
   gesture_t g = GESTURE_NONE;
 
@@ -332,13 +349,18 @@ typedef struct {
   int ms, amp;
 } sound_t;
 
-static const sound_t SOUND_PAT = {.from_hz = 880, .to_hz = 1400, .ms = 90, .amp = 7000};
+static const sound_t SOUND_PAT = {.from_hz = 880, .to_hz = 1400, .ms = 90, .amp = 14000};
 
 static QueueHandle_t s_sound_q;
+static settings_t s_settings;
 
-// Never blocks. A newer sound replaces one still waiting to start.
+// Never blocks. A newer sound replaces one still waiting to start. Loudness
+// follows the square of the volume step, which sounds more even than linear.
 static void sound_play(const sound_t *snd) {
-  if (s_sound_q) xQueueOverwrite(s_sound_q, snd);
+  if (!s_sound_q || s_settings.volume == 0) return;
+  sound_t out = *snd;
+  out.amp = snd->amp * s_settings.volume * s_settings.volume / (VOLUME_MAX * VOLUME_MAX);
+  xQueueOverwrite(s_sound_q, &out);
 }
 
 static void sound_task(void *arg) {
@@ -408,10 +430,30 @@ static const jd9853_lcd_init_cmd_t JD9853_PANEL_INIT[] = {
 // ---------------------------------------------------------------------------
 // Display (esp_lcd + JD9853, DMA) — identical bring-up to firmware/hardware_test.
 // ---------------------------------------------------------------------------
+
+// The backlight is dimmed by PWM at 20kHz, above hearing and any visible
+// flicker. The slider maps to the square of the light, so equal moves look
+// like equal steps, and its bottom end is still readable (M7).
+#define BL_DUTY_BITS 11
+#define BL_DUTY_MIN 0.04f
+
+static void backlight_init(void) {
+  ledc_timer_config_t timer = {.speed_mode = LEDC_LOW_SPEED_MODE, .duty_resolution = BL_DUTY_BITS,
+                               .timer_num = LEDC_TIMER_0, .freq_hz = 20000, .clk_cfg = LEDC_AUTO_CLK};
+  ESP_ERROR_CHECK(ledc_timer_config(&timer));
+  ledc_channel_config_t ch = {.gpio_num = PIN_LCD_BL, .speed_mode = LEDC_LOW_SPEED_MODE,
+                              .channel = LEDC_CHANNEL_0, .timer_sel = LEDC_TIMER_0, .duty = 0};
+  ESP_ERROR_CHECK(ledc_channel_config(&ch));  // off until the first frame is drawn
+}
+static void backlight_set(int brightness) {
+  float k = (float)brightness / BRIGHTNESS_MAX;
+  float duty = BL_DUTY_MIN + (1.0f - BL_DUTY_MIN) * k * k;
+  ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, (uint32_t)(duty * (1 << BL_DUTY_BITS)));
+  ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0);
+}
+
 static void display_init(void) {
-  gpio_config_t bl = {.pin_bit_mask = (1ULL << PIN_LCD_BL), .mode = GPIO_MODE_OUTPUT};
-  gpio_config(&bl);
-  gpio_set_level(PIN_LCD_BL, 0);  // keep backlight off until first frame is drawn
+  backlight_init();
 
   spi_bus_config_t bus = JD9853_PANEL_BUS_SPI_CONFIG(PIN_LCD_SCLK, PIN_LCD_MOSI, LCD_PANEL_H_RES * 40 * 2);
   // NOTE: this panel's MADCTL "MV" (row/column swap) bit does not actually
@@ -452,6 +494,7 @@ static void face_create(void) {
   face_xy(EYE_SOCKET_U, 0, &rx, &ry);
   eye_create(&s_eye_l, scr, lx, ly, +1.0f, s_eye_buf_l);
   eye_create(&s_eye_r, scr, rx, ry, -1.0f, s_eye_buf_r);
+  ui_create(scr);
 }
 
 // ---------------------------------------------------------------------------
@@ -476,6 +519,88 @@ static void react_to_shake(uint32_t now_ms) {
   ESP_LOGI(TAG, "shake");
 }
 
+
+// ---------------------------------------------------------------------------
+// Settings page and volume
+// ---------------------------------------------------------------------------
+#define SETTINGS_IDLE_MS 15000
+#define VOLUME_SHOW_MS 1500
+
+static bool s_settings_open;
+static uint32_t s_settings_used_ms;  // last touch or button while open
+static bool s_volume_shown;
+static uint32_t s_volume_shown_ms;
+
+static void draw_eyes(const face_params_t *f) {
+  eye_set_params(&s_eye_l, &f->l);
+  eye_set_params(&s_eye_r, &f->r);
+}
+
+static void settings_open(bool open, uint32_t now_ms) {
+  s_settings_open = open;
+  s_settings_used_ms = now_ms;
+  s_touch_used = true;  // a finger already down belongs to the screen it landed on
+  if (lvgl_port_lock(0)) {
+    draw_eyes(&s_mood.current);
+    eye_show(&s_eye_l, !open);
+    eye_show(&s_eye_r, !open);
+    ui_settings_show(open, s_settings.brightness);
+    lvgl_port_unlock();
+  }
+  ESP_LOGI(TAG, "settings %s", open ? "open" : "closed");
+}
+
+static void set_brightness(int brightness, uint32_t now_ms) {
+  s_settings_used_ms = now_ms;
+  if (brightness == s_settings.brightness) return;
+  s_settings.brightness = (uint8_t)brightness;
+  backlight_set(brightness);
+  if (lvgl_port_lock(0)) {
+    ui_settings_set_brightness(brightness);
+    lvgl_port_unlock();
+  }
+}
+
+static void change_volume(int step, uint32_t now_ms) {
+  int v = s_settings.volume + step;
+  if (v >= 0 && v <= VOLUME_MAX) s_settings.volume = (uint8_t)v;
+  s_volume_shown = true;
+  s_volume_shown_ms = now_ms;
+  s_settings_used_ms = now_ms;
+  if (lvgl_port_lock(0)) {
+    ui_volume_show(s_settings.volume);
+    lvgl_port_unlock();
+  }
+  ESP_LOGI(TAG, "volume %d", s_settings.volume);
+}
+
+static void buttons_init(void) {
+  gpio_config_t vol = {.pin_bit_mask = (1ULL << PIN_VOLUME_DOWN) | (1ULL << PIN_VOLUME_UP),
+                       .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE};
+  gpio_config(&vol);
+  gpio_config_t pwr = {.pin_bit_mask = (1ULL << PIN_POWER_KEY), .mode = GPIO_MODE_INPUT};
+  gpio_config(&pwr);
+}
+
+// Polled once a frame, which is also all the debouncing these need.
+static void buttons_poll(bool touched, uint32_t now_ms) {
+  static power_button_t power;
+  static bool was_up = true, was_down = true;  // ignore anything held at boot
+  // In case the touch chip does share the pin, a finger on the screen (or
+  // just lifted) never counts as the button.
+  static uint32_t touched_ms;
+  if (touched) touched_ms = now_ms;
+  bool near_touch = touched_ms && now_ms - touched_ms < 300;
+  if (power_button_poll(&power, gpio_get_level(PIN_POWER_KEY) == 1, now_ms) && !near_touch) {
+    settings_open(!s_settings_open, now_ms);
+  }
+  bool up = gpio_get_level(PIN_VOLUME_UP) == 0, down = gpio_get_level(PIN_VOLUME_DOWN) == 0;
+  if (up && !was_up) change_volume(+1, now_ms);
+  if (down && !was_down) change_volume(-1, now_ms);
+  was_up = up;
+  was_down = down;
+}
+
 void app_main(void) {
   ESP_LOGI(TAG, "Cheeko Gotchi Noi / JD9853 240x296");
 
@@ -489,6 +614,8 @@ void app_main(void) {
   gpio_config(&off);
   gpio_set_level(PIN_POWER_OFF, 0);  // stay on
 
+  s_settings = settings_load();
+  buttons_init();
   i2c_init();
   display_init();
 
@@ -516,7 +643,6 @@ void app_main(void) {
       .flags = {.buff_dma = 1, .swap_bytes = 1, .sw_rotate = 1},
   };
   lv_display_t *disp = lvgl_port_add_disp(&disp_cfg);
-  gpio_set_level(PIN_LCD_BL, 1);  // backlight on
 
   uint32_t boot_ms = (uint32_t)(esp_timer_get_time() / 1000);
   srand(esp_random());  // a different sequence of moods every boot
@@ -539,10 +665,11 @@ void app_main(void) {
     face_create();
     mood_player_init(&s_mood, boot_ms);
     face_params_t f = mood_player_tick(&s_mood, boot_ms);
-    eye_set_params(&s_eye_l, &f.l);
-    eye_set_params(&s_eye_r, &f.r);
+    draw_eyes(&f);
     lvgl_port_unlock();
   }
+  vTaskDelay(pdMS_TO_TICKS(60));  // let the first frame reach the panel
+  backlight_set(s_settings.brightness);
 
   bool sound_ready = sound_init();
   s_accel_ready = accel_init();
@@ -559,7 +686,17 @@ void app_main(void) {
 
     int rx = 0, ry = 0;
     bool touched = touch_read(&rx, &ry);
+    buttons_poll(touched, uptime_ms);
+
+    // The settings page takes every touch as a drag of its slider, so none
+    // reaches the face as a pat (M8).
     gesture_t g = gesture_poll(touched, rx, ry, uptime_ms);
+    if (s_settings_open) {
+      if (touched) set_brightness(ui_brightness_at(rx), uptime_ms);
+      else if (uptime_ms - s_settings_used_ms >= SETTINGS_IDLE_MS) settings_open(false, uptime_ms);
+      s_touch_used = true;
+      g = GESTURE_NONE;
+    }
     switch (g) {
       case GESTURE_TAP:
         react_to_pat(uptime_ms);
@@ -570,23 +707,37 @@ void app_main(void) {
       case GESTURE_SWIPE_RIGHT: ESP_LOGI(TAG, "gesture: swipe right"); break;
       default: break;
     }
-    if (s_accel_ready && accel_poll_shake(uptime_ms)) react_to_shake(uptime_ms);
+    // Always drained, but a page outranks dizzy.
+    if (s_accel_ready && accel_poll_shake(uptime_ms) && !s_settings_open) react_to_shake(uptime_ms);
+
+    if (s_volume_shown && uptime_ms - s_volume_shown_ms >= VOLUME_SHOW_MS && lvgl_port_lock(0)) {
+      ui_volume_hide();
+      s_volume_shown = false;
+      lvgl_port_unlock();
+    }
+    settings_tick(&s_settings, uptime_ms);
 
 #ifdef NOI_SELFTEST
-    // Fakes a pat every 6s and a shake every 12s, to measure the frame rate
-    // in each reaction without anyone touching the device.
-    static uint32_t st_next = 6000, st_n;
+    // Runs a 36s script of reactions and controls, to measure the frame rate
+    // in each and check saving, without anyone touching the device.
+    static uint32_t st_next = 4000, st_n;
     if (uptime_ms >= st_next) {
-      st_next += 6000;
-      if (st_n++ % 2) react_to_shake(uptime_ms);
-      else react_to_pat(uptime_ms);
+      st_next += 4000;
+      switch (st_n++) {
+        case 0: react_to_pat(uptime_ms); break;
+        case 1: react_to_shake(uptime_ms); break;
+        case 2: change_volume(-1, uptime_ms); break;
+        case 3: settings_open(true, uptime_ms); break;
+        case 5: change_volume(+1, uptime_ms); break;  // idle from here: closes itself at 15s
+        default: break;
+      }
     }
+    if (st_n == 5 && s_settings_open) set_brightness((int)(uptime_ms / 20 % 100), uptime_ms);
 #endif
 
     face_params_t f = mood_player_tick(&s_mood, uptime_ms);
-    if (lvgl_port_lock(0)) {
-      eye_set_params(&s_eye_l, &f.l);
-      eye_set_params(&s_eye_r, &f.r);
+    if (!s_settings_open && lvgl_port_lock(0)) {
+      draw_eyes(&f);
       lvgl_port_unlock();
     }
 
@@ -600,9 +751,9 @@ void app_main(void) {
     frames++;
     if (uptime_ms - last_report_ms >= 2000 && frames > 0) {
       uint32_t rendered = s_rendered;
-      ESP_LOGI(TAG, "fps=%.1f loop=%.1f work=%.1fms layer=%d mood=%d motion=%.0fmg",
+      ESP_LOGI(TAG, "fps=%.1f loop=%.1f work=%.1fms layer=%d mood=%d page=%d motion=%.0fmg",
                (rendered - last_rendered) * 1000000.0f / (float)period_acc_us, frames * 1000000.0f / (float)period_acc_us,
-               work_acc_us / 1000.0f / frames, s_mood.shown_layer, s_mood.playing, s_shake.peak_mg);
+               work_acc_us / 1000.0f / frames, s_mood.shown_layer, s_mood.playing, s_settings_open, s_shake.peak_mg);
       last_rendered = rendered;
       s_shake.peak_mg = 0;
       frames = 0;

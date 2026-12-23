@@ -14,8 +14,8 @@
 #include "mood_scheduler.h"
 
 // Lowest to highest priority; the highest active layer is the one shown. The
-// PRD ranks two more above these: settings/clock pages (Phase 3) and the
-// timer alert (Phase 4).
+// PRD ranks two more above these: pages, which hide the eyes altogether (see
+// cheeko_noi.c), and the timer alert (Phase 4).
 typedef enum {
   LAYER_BACKGROUND = 0,
   LAYER_HAPPY,  // from a pat

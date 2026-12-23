@@ -22,6 +22,10 @@
 #include "eye_params.h"
 #include "lvgl.h"
 
+// Noi's own eye colour — the PRD is explicit that Noi uses its own shape,
+// colour and sounds rather than copying Deskimon's.
+#define NOI_EYE_COLOR 0x4FE0C8
+
 // Sheet units -> device pixels. 2.0 reproduces the sheet's composition
 // almost exactly (the eye pair spans 176 of 296px = 59%, the sheet's 55%)
 // while keeping every extreme — a glance's 14px dart with the leading eye
@@ -49,3 +53,5 @@ void eye_create(eye_t *eye, lv_obj_t *parent, int socket_cx, int socket_cy, floa
 
 // Rasterises the new pose and invalidates just this eye's canvas.
 void eye_set_params(eye_t *eye, const eye_params_t *p);
+
+void eye_show(eye_t *eye, bool show);
