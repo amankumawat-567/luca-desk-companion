@@ -46,6 +46,7 @@
 #include "nvs_flash.h"
 
 #include "eye_model.h"
+#include "anim_timeline.h"
 #include "clock.h"
 #include "focus_timer.h"
 #include "gesture.h"
@@ -411,9 +412,10 @@ static void backlight_init(void) {
                               .channel = LEDC_CHANNEL_0, .timer_sel = LEDC_TIMER_0, .duty = 0};
   ESP_ERROR_CHECK(ledc_channel_config(&ch));  // off until the first frame is drawn
 }
-static void backlight_set(int brightness) {
+// `dim` (0..1) is how far night has fallen.
+static void backlight_set(int brightness, float dim) {
   float k = (float)brightness / BRIGHTNESS_MAX;
-  float duty = BL_DUTY_MIN + (1.0f - BL_DUTY_MIN) * k * k;
+  float duty = (BL_DUTY_MIN + (1.0f - BL_DUTY_MIN) * k * k) * (1.0f - 0.72f * dim);
   ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, (uint32_t)(duty * (1 << BL_DUTY_BITS)));
   ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0);
 }
@@ -501,9 +503,11 @@ static void react_to_shake(uint32_t now_ms) {
 // What's on screen: the alert over settings over the page (the face, or one
 // swiped to beside it)
 // ---------------------------------------------------------------------------
-typedef enum { PAGE_FACE = 0, PAGE_CLOCK, PAGE_TIMER, PAGE_COUNT } page_t;  // left to right
+typedef enum { PAGE_DICE = 0, PAGE_FACE, PAGE_CLOCK, PAGE_TIMER, PAGE_COUNT } page_t;  // left to right
 
-static page_t s_page;
+static page_t s_page = PAGE_FACE;
+static int s_dice[2];           // what they landed on; 0: not rolled yet
+static uint32_t s_dice_t0_ms;   // when they were last rolled
 static focus_timer_t s_timer;
 static bool s_edit_break;            // the ready page is setting the break's length
 static timer_phase_t s_alert;        // which phase ended; TIMER_READY: no alert
@@ -511,12 +515,13 @@ static uint32_t s_alert_t0_ms;
 static set_page_t s_set_page = SET_NONE;  // SET_NONE: settings are closed
 static uint32_t s_settings_used_ms;       // last touch or button while open
 
-typedef enum { VIEW_FACE, VIEW_CLOCK, VIEW_TIMER, VIEW_SETTINGS, VIEW_THEME, VIEW_ALERT } view_t;
+typedef enum { VIEW_DICE, VIEW_FACE, VIEW_CLOCK, VIEW_TIMER, VIEW_SETTINGS, VIEW_THEME, VIEW_ALERT } view_t;
 
 static view_t current_view(void) {
   if (s_alert) return VIEW_ALERT;
   if (s_set_page == SET_THEME) return VIEW_THEME;
   if (s_set_page != SET_NONE) return VIEW_SETTINGS;
+  if (s_page == PAGE_DICE) return VIEW_DICE;
   if (s_page == PAGE_CLOCK) return VIEW_CLOCK;
   return s_page == PAGE_TIMER ? VIEW_TIMER : VIEW_FACE;
 }
@@ -559,7 +564,14 @@ static void draw_view(uint32_t now_ms) {
     wifi_time_status_t w = wifi_time_status();
     ui_wifi_set(&w);
   }
-  if (view != VIEW_SETTINGS) {
+  if (view == VIEW_DICE) {
+    const uint32_t age = now_ms - s_dice_t0_ms;
+    die_t a = dice_pose(0, now_ms, age, s_dice[0]), b = dice_pose(1, now_ms, age, s_dice[1]);
+    eye_set_die(&s_eye_l, &a);
+    eye_set_die(&s_eye_r, &b);
+    ui_dice_show(!s_dice[0] ? DICE_UI_WAITING : (age < DICE_ROLL_MS ? DICE_UI_ROLLING : DICE_UI_LANDED),
+                 s_dice[0] + s_dice[1]);
+  } else if (view != VIEW_SETTINGS) {
     eye_set_params(&s_eye_l, &f.l);
     eye_set_params(&s_eye_r, &f.r);
   }
@@ -570,6 +582,7 @@ static void draw_view(uint32_t now_ms) {
 // Rearranges the screen after the view changes.
 static void show_view(uint32_t now_ms) {
   static const struct { int u, cy; float scale; bool eyes; } PLACE[] = {
+      [VIEW_DICE] = {54, 98, EYE_SCALE, true},
       [VIEW_FACE] = {EYE_SOCKET_U, FACE_CY, EYE_SCALE, true},
       [VIEW_CLOCK] = {22, 54, 0.85f, true},
       [VIEW_TIMER] = {EYE_SOCKET_U, 94, EYE_SCALE, true},
@@ -595,6 +608,7 @@ static void show_view(uint32_t now_ms) {
   eye_show(&s_ghost_l, view == VIEW_TIMER);
   eye_show(&s_ghost_r, view == VIEW_TIMER);
   if (view != VIEW_CLOCK) ui_clock_show(NULL, false);
+  if (view != VIEW_DICE) ui_dice_show(DICE_UI_NONE, 0);
   ui_message_show(!s_alert ? NULL : (s_alert == TIMER_FOCUS ? "Time for a break" : "Break is over"));
   ui_settings_show(s_alert ? SET_NONE : s_set_page, &s_settings, charging());
   lvgl_port_unlock();
@@ -653,7 +667,7 @@ static void set_brightness(int brightness, uint32_t now_ms) {
   s_settings_used_ms = now_ms;
   if (brightness == s_settings.brightness) return;
   s_settings.brightness = (uint8_t)brightness;
-  backlight_set(brightness);
+  backlight_set(brightness, 0);
   if (lvgl_port_lock(0)) {
     ui_brightness_set(brightness);
     lvgl_port_unlock();
@@ -737,6 +751,7 @@ static void change_volume(int step, uint32_t now_ms) {
   if (v >= 0 && v <= VOLUME_MAX) s_settings.volume = (uint8_t)v;
   s_volume_shown = true;
   s_volume_shown_ms = now_ms;
+  mood_player_stay_awake(&s_mood, now_ms);
   s_settings_used_ms = now_ms;
   if (lvgl_port_lock(0)) {
     ui_volume_show(s_settings.volume);
@@ -827,6 +842,36 @@ static void timer_tick(uint32_t now_ms) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Dice and night (S8, S5)
+// ---------------------------------------------------------------------------
+static void roll_dice(uint32_t now_ms) {
+  for (int i = 0; i < 2; i++) s_dice[i] = 1 + (int)(esp_random() % 6);
+  s_dice_t0_ms = now_ms;
+  mood_player_stay_awake(&s_mood, now_ms);
+  sound_play(&SND_DICE);
+  ESP_LOGI(TAG, "dice %d %d", s_dice[0], s_dice[1]);
+}
+
+static bool s_night;
+
+// Once Noi has fallen asleep from being left alone, the light fades over 3s;
+// anything that wakes it brings the light straight back.
+static void night_tick(uint32_t now_ms) {
+  static uint32_t t0;
+  static float was;
+  const bool night =
+      current_view() == VIEW_FACE && s_mood.playing == MOOD_ASLEEP && mood_player_left_alone(&s_mood, now_ms);
+  if (night != s_night) {
+    s_night = night;
+    t0 = now_ms;
+    ESP_LOGI(TAG, "night %d", night);
+  }
+  const float dim = night ? anim_go((float)(now_ms - t0), 0, 3000) : 0.0f;
+  if (dim != was) backlight_set(s_settings.brightness, dim);
+  was = dim;
+}
+
 static void buttons_init(void) {
   gpio_config_t vol = {.pin_bit_mask = (1ULL << PIN_VOLUME_DOWN) | (1ULL << PIN_VOLUME_UP),
                        .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE};
@@ -848,8 +893,10 @@ static void buttons_poll(bool touched, uint32_t now_ms) {
   if (touched) touched_ms = now_ms;
   bool near_touch = touched_ms && now_ms - touched_ms < 300;
   if (power_button_poll(&power, gpio_get_level(PIN_POWER_KEY) == 1, now_ms) && !near_touch) {
+    const bool was_night = s_night;
     mood_player_stay_awake(&s_mood, now_ms);
-    if (s_alert) alert_end(PAGE_FACE, now_ms);  // enough: no break, no fuss
+    if (was_night) react_to_pat(now_ms);  // just wakes it
+    else if (s_alert) alert_end(PAGE_FACE, now_ms);  // enough: no break, no fuss
     else settings_go(settings_are_open() ? SET_NONE : SET_BRIGHTNESS, now_ms);
   }
   bool up = gpio_get_level(PIN_VOLUME_UP) == 0, down = gpio_get_level(PIN_VOLUME_DOWN) == 0;
@@ -892,7 +939,7 @@ void app_main(void) {
       .io_handle = s_io,
       .panel_handle = s_panel,
       .buffer_size = LCD_PANEL_H_RES * 20,
-      .double_buffer = false,
+      .double_buffer = true,  // draw the next strip while the last one is sent
       .hres = LCD_PANEL_H_RES,
       .vres = LCD_PANEL_V_RES,
       .monochrome = false,
@@ -929,7 +976,7 @@ void app_main(void) {
     lvgl_port_unlock();
   }
   vTaskDelay(pdMS_TO_TICKS(60));  // let the first frame reach the panel
-  backlight_set(s_settings.brightness);
+  backlight_set(s_settings.brightness, 0);
 
   bool sound_ready = sound_init();
   s_accel_ready = accel_init();
@@ -965,6 +1012,8 @@ void app_main(void) {
       if (page >= 0 && page < PAGE_COUNT) go_to_page((page_t)page, uptime_ms);
     } else if (view == VIEW_TIMER) {
       timer_gesture(g, uptime_ms);
+    } else if (view == VIEW_DICE) {
+      if (shaken) roll_dice(uptime_ms);
     } else if (view == VIEW_CLOCK && !clock_is_set() && g == GESTURE_TAP) {
       settings_go(SET_TIME, uptime_ms);
     } else {
@@ -982,11 +1031,19 @@ void app_main(void) {
       lvgl_port_unlock();
     }
     settings_tick(&s_settings, uptime_ms);
+    night_tick(uptime_ms);
 
 #ifdef NOI_SELFTEST
+    static uint32_t roll_frames;
+    if (current_view() == VIEW_DICE && uptime_ms - s_dice_t0_ms < DICE_ROLL_MS) {
+      if (!roll_frames) roll_frames = s_rendered;
+    } else if (roll_frames) {
+      ESP_LOGI(TAG, "roll fps=%.1f", (s_rendered - roll_frames) * 1000.0f / (uptime_ms - s_dice_t0_ms));
+      roll_frames = 0;
+    }
     // Runs a 65s script of reactions and controls, to measure the frame rate
     // in each and check saving, without anyone touching the device.
-    static uint32_t st_next = 4000, st_n = NOI_SELFTEST == 2 ? 11 : (NOI_SELFTEST > 2 ? NOI_SELFTEST * 10 - 10 : 0);  // 2: timer, 3: clock, 4: Wi-Fi
+    static uint32_t st_next = 4000, st_n = NOI_SELFTEST == 2 ? 11 : (NOI_SELFTEST > 2 ? NOI_SELFTEST * 10 - 10 : 0);  // 2: timer, 3: clock, 4: Wi-Fi, 5: dice
     static int st_brightness = -1;  // put back afterwards
     if (st_brightness < 0) st_brightness = s_settings.brightness;
     if (uptime_ms >= st_next) {
@@ -1017,6 +1074,9 @@ void app_main(void) {
         case 22: settings_go(SET_DATE, uptime_ms); clock_adjust(CLOCK_MONTH, -1); break;
         case 23: settings_go(SET_NONE, uptime_ms); react_to_pat(uptime_ms); break;
         case 24: react_to_shake(uptime_ms); break;
+        case 40: go_to_page(PAGE_DICE, uptime_ms); break;
+        case 41: case 42: case 43: roll_dice(uptime_ms); break;
+        case 44: go_to_page(PAGE_FACE, uptime_ms); break;
         case 30: settings_go(SET_WIFI, uptime_ms); wifi_time_start_setup(); break;
         case 36: settings_go(SET_NONE, uptime_ms); break;
         default: break;

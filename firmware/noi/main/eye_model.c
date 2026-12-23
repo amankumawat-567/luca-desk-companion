@@ -5,20 +5,12 @@
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
-static void eye_render(eye_t *eye) {
-  const eye_params_t *p = &eye->params;
-  const mask_t m = {.buf = eye->buf, .w = eye->w, .h = eye->h, .stride = eye->stride};
+// Redraws only the box now drawn on, unioned with last frame's so the old
+// pose is cleared. Invalidating the whole canvas instead costs ~2x the
+// pixels, and at this size LVGL's software rotation plus the SPI push is
+// most of the frame budget (M11). (gx, gy) is the middle, from the socket.
+static void mark_dirty(eye_t *eye, bool drawn, float gx, float gy, eye_extent_t half) {
   const float half_w = eye->w * 0.5f, half_h = eye->h * 0.5f;
-  const float gx = p->gx * eye->scale, gy = p->gy * eye->scale;
-  const eye_extent_t half = eye_extent(p, eye->scale);
-  const bool drawn = half.w >= 0.5f && half.h >= 0.25f;
-  memset(eye->buf, 0, (size_t)eye->stride * eye->h);
-  eye_draw(&m, p, eye->side, half_w, half_h, eye->scale);
-
-  // Redraw only the box the eye actually occupies, unioned with last
-  // frame's so the old pose is cleared. Invalidating the whole canvas
-  // instead costs ~2x the pixels, and at this size LVGL's software
-  // rotation plus the SPI push is the entire frame budget (M11).
   const int ox = eye->cx - eye->w / 2;
   const int oy = eye->cy - eye->h / 2;
   lv_area_t cur;
@@ -48,6 +40,35 @@ static void eye_render(eye_t *eye) {
   if (drawn) eye->prev_dirty = cur;
 }
 
+static void eye_render(eye_t *eye) {
+  const eye_params_t *p = &eye->params;
+  const mask_t m = {.buf = eye->buf, .w = eye->w, .h = eye->h, .stride = eye->stride};
+  const float half_w = eye->w * 0.5f, half_h = eye->h * 0.5f;
+  const float gx = p->gx * eye->scale, gy = p->gy * eye->scale;
+  const eye_extent_t half = eye_extent(p, eye->scale);
+  const bool drawn = half.w >= 0.5f && half.h >= 0.25f;
+  memset(eye->buf, 0, (size_t)eye->stride * eye->h);
+  eye_draw(&m, p, eye->side, half_w, half_h, eye->scale);
+  mark_dirty(eye, drawn, gx, gy, half);
+}
+
+static bool same_die(const die_t *a, const die_t *b) {
+  return a->dx == b->dx && a->dy == b->dy && a->rot == b->rot && a->open == b->open && a->face == b->face;
+}
+
+void eye_set_die(eye_t *eye, const die_t *d) {
+  if (eye->is_die && same_die(&eye->die, d)) return;  // at rest
+  eye->is_die = true;
+  eye->die = *d;
+  const mask_t m = {.buf = eye->buf, .w = eye->w, .h = eye->h, .stride = eye->stride};
+  memset(eye->buf, 0, (size_t)eye->stride * eye->h);
+  dice_draw(&m, d, eye->w * 0.5f, eye->h * 0.5f);
+  // How far a superellipse with n = 4 reaches once turned.
+  float c43 = powf(fabsf(cosf(d->rot)), 4.0f / 3), s43 = powf(fabsf(sinf(d->rot)), 4.0f / 3);
+  float reach = DIE_HALF * powf(c43 + s43, 0.75f) + 1.0f;
+  mark_dirty(eye, true, d->dx, d->dy, (eye_extent_t){reach, reach});
+}
+
 void eye_create(eye_t *eye, lv_obj_t *parent, int socket_cx, int socket_cy, float side, uint8_t *buf,
                 int w, int h) {
   eye->buf = buf;
@@ -60,6 +81,7 @@ void eye_create(eye_t *eye, lv_obj_t *parent, int socket_cx, int socket_cy, floa
   eye->side = side;
   eye->params = eye_params_neutral();
   eye->has_prev = false;
+  eye->is_die = false;
 
   lv_obj_t *c = lv_canvas_create(parent);
   lv_obj_remove_style_all(c);
@@ -77,6 +99,7 @@ void eye_create(eye_t *eye, lv_obj_t *parent, int socket_cx, int socket_cy, floa
 
 void eye_set_params(eye_t *eye, const eye_params_t *p) {
   eye->params = *p;
+  eye->is_die = false;
   eye_render(eye);
 }
 
@@ -93,5 +116,11 @@ void eye_place(eye_t *eye, int socket_cx, int socket_cy, float scale) {
   eye->scale = scale;
   eye->has_prev = false;  // moving the canvas redraws both the old and new spots
   lv_obj_set_pos(eye->canvas, socket_cx - eye->w / 2, socket_cy - eye->h / 2);
-  eye_render(eye);
+  if (eye->is_die) {
+    const die_t d = eye->die;
+    eye->is_die = false;
+    eye_set_die(eye, &d);
+  } else {
+    eye_render(eye);
+  }
 }

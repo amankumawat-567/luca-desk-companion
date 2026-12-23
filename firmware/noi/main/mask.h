@@ -34,3 +34,18 @@ static inline void mask_dab(const mask_t *m, float px, float py, float r, float 
     }
   }
 }
+
+// The opposite: cuts an antialiased round hole.
+static inline void mask_cut_dab(const mask_t *m, float px, float py, float r) {
+  const int reach = (int)r + 2;
+  for (int y = (int)py - reach; y <= (int)py + reach; y++) {
+    if (y < 0 || y >= m->h) continue;
+    uint8_t *line = m->buf + (size_t)y * m->stride;
+    for (int x = (int)px - reach; x <= (int)px + reach; x++) {
+      if (x < 0 || x >= m->w) continue;
+      float dx = (float)x + 0.5f - px, dy = (float)y + 0.5f - py;
+      float cov = r + 0.5f - sqrtf(dx * dx + dy * dy);
+      if (cov > 0.0f) line[x] = cov >= 1.0f ? 0 : (uint8_t)(line[x] * (1.0f - cov));
+    }
+  }
+}

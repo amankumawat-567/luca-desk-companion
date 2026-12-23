@@ -19,6 +19,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "dice.h"
 #include "eye_params.h"
 #include "lvgl.h"
 
@@ -43,6 +44,8 @@ typedef struct {
   eye_params_t params;
   lv_area_t prev_dirty;  // last frame's drawn box, so it gets cleared
   bool has_prev;
+  bool is_die;  // showing `die`, not `params`
+  die_t die;
 } eye_t;
 
 // The canvas is w x h px (EYE_CANVAS_W/H to hold any pose); `buf` must hold
@@ -51,6 +54,9 @@ void eye_create(eye_t *eye, lv_obj_t *parent, int socket_cx, int socket_cy, floa
 
 // Rasterises the new pose and invalidates just this eye's canvas.
 void eye_set_params(eye_t *eye, const eye_params_t *p);
+
+// Draws a die there instead of an eye.
+void eye_set_die(eye_t *eye, const die_t *d);
 
 void eye_show(eye_t *eye, bool show);
 void eye_set_color(eye_t *eye, uint32_t rgb);

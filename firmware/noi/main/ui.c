@@ -46,6 +46,7 @@ static lv_obj_t *s_volume, *s_steps[VOLUME_MAX];
 static lv_obj_t *s_message, *s_bar;
 static lv_obj_t *s_timer, *s_timer_text, *s_timer_digits, *s_timer_tag, *s_timer_adjust, *s_timer_paused;
 static uint32_t s_eye_color;
+static lv_obj_t *s_dice_hint, *s_dice_total;
 static lv_obj_t *s_clock, *s_clock_time, *s_clock_date;
 static lv_obj_t *s_set_hhmm, *s_set_day, *s_set_month, *s_set_year;
 
@@ -340,6 +341,24 @@ void ui_timer_show(timer_ui_t mode, bool is_break, int value) {
   }
 }
 
+static void create_dice(lv_obj_t *screen) {
+  s_dice_hint = text(screen, 148, 202, LV_TEXT_ALIGN_CENTER, "Shake to roll");
+  s_dice_total = text_in(&lv_font_montserrat_48, screen, 148, 206, LV_TEXT_ALIGN_CENTER, "");
+  show(s_dice_hint, false);
+  show(s_dice_total, false);
+}
+
+void ui_dice_show(dice_ui_t mode, int total) {
+  static dice_ui_t was_mode;
+  static int was_total;
+  if (mode == was_mode && total == was_total) return;
+  was_mode = mode;
+  was_total = total;
+  show(s_dice_hint, mode == DICE_UI_WAITING);
+  show(s_dice_total, mode == DICE_UI_LANDED);
+  if (mode == DICE_UI_LANDED) lv_label_set_text_fmt(s_dice_total, "%d", total);
+}
+
 void ui_message_show(const char *msg) {
   if (msg) lv_label_set_text(s_message, msg);
   show(s_message, msg != NULL);
@@ -353,6 +372,7 @@ void ui_face_bar(float left) {
 void ui_create(lv_obj_t *screen) {
   create_timer(screen);
   create_clock(screen);
+  create_dice(screen);
   for (int i = 0; i < SET_COUNT; i++) {
     s_page[i] = plain(screen, 0, 0, 296, 240);
     show(s_page[i], false);

@@ -420,6 +420,7 @@ void wifi_time_init(void) {
   ESP_ERROR_CHECK(esp_event_loop_create_default());
   ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL));
   ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL));
+  esp_log_level_set("wifi", ESP_LOG_WARN);  // it logs the network's name otherwise
   s_events = xEventGroupCreate();
   s_cmds = xQueueCreate(4, sizeof(cmd_t));
   xTaskCreate(wifi_task, "wifi_time", 5120, NULL, 2, NULL);

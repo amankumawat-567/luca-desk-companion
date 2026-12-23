@@ -106,6 +106,15 @@ int main(int argc, char **argv) {
   ui_clock_show(&t, true); save(dir, "v_clock");
   ui_clock_show(&t, false); save(dir, "v_unset");
   ui_clock_show(NULL, false);
+  eye_place(&l, 94, 98, 2); eye_place(&r, 202, 98, 2);
+  for (int i = 0; i < 5; i++) {
+    static const int R[5][3] = {{0, 0, 0}, {4, 5, 300}, {4, 5, 2000}, {1, 2, 2000}, {3, 6, 2000}};
+    die_t a = dice_pose(0, 90, R[i][2], R[i][0]), b = dice_pose(1, 90, R[i][2], R[i][1]);
+    eye_set_die(&l, &a); eye_set_die(&r, &b);
+    ui_dice_show(!R[i][0] ? DICE_UI_WAITING : (i == 1 ? DICE_UI_ROLLING : DICE_UI_LANDED), R[i][0] + R[i][1]);
+    char name[16]; snprintf(name, sizeof name, "x_dice%d", i); save(dir, name);
+  }
+  ui_dice_show(DICE_UI_NONE, 0);
   eye_show(&l, false); eye_show(&r, false);
   ui_time_set(&t);
   ui_settings_show(SET_TIME, &s, true); save(dir, "v_time");

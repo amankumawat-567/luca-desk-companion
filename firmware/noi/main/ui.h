@@ -47,6 +47,9 @@ void ui_timer_show(timer_ui_t mode, bool is_break, int value);  // minutes when 
 
 void ui_clock_show(const struct tm *t, bool is_set);  // NULL hides it. Cheap to call every frame.
 
+typedef enum { DICE_UI_NONE, DICE_UI_WAITING, DICE_UI_ROLLING, DICE_UI_LANDED } dice_ui_t;
+void ui_dice_show(dice_ui_t mode, int total);  // Cheap to call every frame.
+
 void ui_message_show(const char *msg);  // under the eyes; NULL hides it
 void ui_face_bar(float left);           // time left as a thin bar, 0..1; negative hides it
 void ui_set_theme(int theme);
