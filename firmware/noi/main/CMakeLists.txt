@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "cheeko_noi.c" "eye_model.c" "eye_draw.c" "anim_timeline.c" "mood_scheduler.c" "mood_player.c" "shake_detector.c" "gesture.c" "focus_timer.c" "settings.c" "ui.c" "zzz.c" "sound_synth.c"
+    SRCS "cheeko_noi.c" "eye_model.c" "eye_draw.c" "anim_timeline.c" "mood_scheduler.c" "mood_player.c" "shake_detector.c" "gesture.c" "focus_timer.c" "clock.c" "fonts/noi_digits_82.c" "fonts/noi_digits_72.c" "settings.c" "ui.c" "zzz.c" "sound_synth.c"
     INCLUDE_DIRS "."
     REQUIRES driver esp_lcd esp_timer esp_lcd_jd9853 esp_lvgl_port lvgl nvs_flash
 )

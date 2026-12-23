@@ -46,6 +46,15 @@ static lv_obj_t *s_volume, *s_steps[VOLUME_MAX];
 static lv_obj_t *s_message, *s_bar;
 static lv_obj_t *s_timer, *s_timer_text, *s_timer_digits, *s_timer_tag, *s_timer_adjust, *s_timer_paused;
 static uint32_t s_eye_color;
+static lv_obj_t *s_clock, *s_clock_time, *s_clock_date;
+static lv_obj_t *s_set_hhmm, *s_set_day, *s_set_month, *s_set_year;
+
+LV_FONT_DECLARE(noi_digits_82)
+LV_FONT_DECLARE(noi_digits_72)
+
+static const char *const DAYS[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+static const char *const MONTHS[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                     "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
 
 static lv_obj_t *plain(lv_obj_t *parent, int x, int y, int w, int h) {
   lv_obj_t *o = lv_obj_create(parent);
@@ -166,6 +175,78 @@ static void create_timer(lv_obj_t *screen) {
   show(s_bar, false);
 }
 
+static void create_clock(lv_obj_t *screen) {
+  s_clock = plain(screen, 0, 0, 296, 240);
+  s_clock_time = text_in(&noi_digits_82, s_clock, 148, 160, LV_TEXT_ALIGN_CENTER, "");
+  s_clock_date = text(s_clock, 148, 202, LV_TEXT_ALIGN_CENTER, "");
+  show(s_clock, false);
+}
+
+void ui_clock_show(const struct tm *t, bool is_set) {
+  static int was = -1;
+  int now = !t ? -1 : (!is_set ? -2 : t->tm_yday * 1440 + t->tm_hour * 60 + t->tm_min);
+  if (now == was) return;
+  was = now;
+  show(s_clock, t != NULL);
+  if (!t) return;
+  if (is_set) {
+    lv_label_set_text_fmt(s_clock_time, "%02d:%02d", t->tm_hour, t->tm_min);
+    lv_label_set_text_fmt(s_clock_date, "%s %d %s", DAYS[t->tm_wday], t->tm_mday, MONTHS[t->tm_mon]);
+  } else {
+    lv_label_set_text(s_clock_time, "--:--");
+    lv_label_set_text(s_clock_date, "Tap to set the time");
+  }
+}
+
+// A chevron above and below the digits, as something to tap.
+static void create_chevrons(lv_obj_t *page, int x) {
+  static const lv_point_precise_t UP[] = {{3, 17}, {17, 3}, {31, 17}}, DOWN[] = {{3, 3}, {17, 17}, {31, 3}};
+  for (int i = 0; i < 2; i++) {
+    lv_obj_t *l = lv_line_create(page);
+    lv_obj_remove_style_all(l);
+    lv_line_set_points(l, i ? DOWN : UP, 3);
+    lv_obj_set_pos(l, x - 17, i ? 175 : 45);
+    lv_obj_set_style_line_width(l, 5, 0);
+    lv_obj_set_style_line_color(l, lv_color_hex(COLOR_TEXT), 0);
+    lv_obj_set_style_line_rounded(l, true, 0);
+  }
+}
+
+#define DAY_X 46
+#define MONTH_X 117
+#define YEAR_X 211
+
+static void create_set_time(lv_obj_t *time_page, lv_obj_t *date_page) {
+  s_set_hhmm = text_in(&noi_digits_72, time_page, 140, 146, LV_TEXT_ALIGN_CENTER, "");
+  create_chevrons(time_page, 84);
+  create_chevrons(time_page, 196);
+  const lv_font_t *font = &lv_font_montserrat_36;
+  s_set_day = text_in(font, date_page, DAY_X, 133, LV_TEXT_ALIGN_CENTER, "");
+  s_set_month = text_in(font, date_page, MONTH_X, 133, LV_TEXT_ALIGN_CENTER, "");
+  s_set_year = text_in(font, date_page, YEAR_X, 133, LV_TEXT_ALIGN_CENTER, "");
+  create_chevrons(date_page, DAY_X);
+  create_chevrons(date_page, MONTH_X);
+  create_chevrons(date_page, YEAR_X);
+}
+
+void ui_time_set(const struct tm *t) {
+  static struct tm was = {.tm_year = -1};
+  if (t->tm_min != was.tm_min || t->tm_hour != was.tm_hour) {
+    lv_label_set_text_fmt(s_set_hhmm, "%02d:%02d", t->tm_hour, t->tm_min);
+  }
+  if (t->tm_mday != was.tm_mday || t->tm_mon != was.tm_mon || t->tm_year != was.tm_year) {
+    lv_label_set_text_fmt(s_set_day, "%d", t->tm_mday);
+    lv_label_set_text(s_set_month, MONTHS[t->tm_mon]);
+    lv_label_set_text_fmt(s_set_year, "%d", t->tm_year + 1900);
+  }
+  was = *t;
+}
+
+clock_field_t ui_time_field_at(set_page_t page, int x) {
+  if (page == SET_TIME) return x < 140 ? CLOCK_HOUR : CLOCK_MINUTE;
+  return x < (DAY_X + MONTH_X) / 2 ? CLOCK_DAY : (x < (MONTH_X + YEAR_X) / 2 ? CLOCK_MONTH : CLOCK_YEAR);
+}
+
 void ui_timer_show(timer_ui_t mode, bool is_break, int value) {
   static timer_ui_t was_mode;
   static bool was_break;
@@ -205,6 +286,7 @@ void ui_face_bar(float left) {
 
 void ui_create(lv_obj_t *screen) {
   create_timer(screen);
+  create_clock(screen);
   for (int i = 0; i < SET_COUNT; i++) {
     s_page[i] = plain(screen, 0, 0, 296, 240);
     show(s_page[i], false);
@@ -212,6 +294,7 @@ void ui_create(lv_obj_t *screen) {
   create_brightness(s_page[SET_BRIGHTNESS]);
   create_moods(s_page[SET_MOOD]);
   create_themes(s_page[SET_THEME]);
+  create_set_time(s_page[SET_TIME], s_page[SET_DATE]);
 
   s_dots = plain(screen, 266, 120 - 8 * SET_COUNT, 8, 16 * SET_COUNT);
   for (int i = 0; i < SET_COUNT; i++) s_dot[i] = box(s_dots, 0, 4 + 16 * i, 7, 7, 4);

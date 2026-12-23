@@ -46,6 +46,7 @@
 #include "nvs_flash.h"
 
 #include "eye_model.h"
+#include "clock.h"
 #include "focus_timer.h"
 #include "gesture.h"
 #include "mood_player.h"
@@ -499,7 +500,7 @@ static void react_to_shake(uint32_t now_ms) {
 // What's on screen: the alert over settings over the page (the face, or one
 // swiped to beside it)
 // ---------------------------------------------------------------------------
-typedef enum { PAGE_FACE = 0, PAGE_TIMER, PAGE_COUNT } page_t;  // left to right
+typedef enum { PAGE_FACE = 0, PAGE_CLOCK, PAGE_TIMER, PAGE_COUNT } page_t;  // left to right
 
 static page_t s_page;
 static focus_timer_t s_timer;
@@ -509,12 +510,13 @@ static uint32_t s_alert_t0_ms;
 static set_page_t s_set_page = SET_NONE;  // SET_NONE: settings are closed
 static uint32_t s_settings_used_ms;       // last touch or button while open
 
-typedef enum { VIEW_FACE, VIEW_TIMER, VIEW_SETTINGS, VIEW_THEME, VIEW_ALERT } view_t;
+typedef enum { VIEW_FACE, VIEW_CLOCK, VIEW_TIMER, VIEW_SETTINGS, VIEW_THEME, VIEW_ALERT } view_t;
 
 static view_t current_view(void) {
   if (s_alert) return VIEW_ALERT;
   if (s_set_page == SET_THEME) return VIEW_THEME;
   if (s_set_page != SET_NONE) return VIEW_SETTINGS;
+  if (s_page == PAGE_CLOCK) return VIEW_CLOCK;
   return s_page == PAGE_TIMER ? VIEW_TIMER : VIEW_FACE;
 }
 
@@ -547,6 +549,11 @@ static void draw_view(uint32_t now_ms) {
       ui_timer_show(s_timer.paused ? TIMER_UI_PAUSED : TIMER_UI_RUNNING, is_break, secs);
     }
   }
+  if (view == VIEW_CLOCK || s_set_page == SET_TIME || s_set_page == SET_DATE) {
+    struct tm t = clock_now();
+    if (view == VIEW_CLOCK) ui_clock_show(&t, clock_is_set());
+    else ui_time_set(&t);
+  }
   if (view != VIEW_SETTINGS) {
     eye_set_params(&s_eye_l, &f.l);
     eye_set_params(&s_eye_r, &f.r);
@@ -559,6 +566,7 @@ static void draw_view(uint32_t now_ms) {
 static void show_view(uint32_t now_ms) {
   static const struct { int u, cy; float scale; bool eyes; } PLACE[] = {
       [VIEW_FACE] = {EYE_SOCKET_U, FACE_CY, EYE_SCALE, true},
+      [VIEW_CLOCK] = {22, 54, 0.85f, true},
       [VIEW_TIMER] = {EYE_SOCKET_U, 94, EYE_SCALE, true},
       [VIEW_SETTINGS] = {EYE_SOCKET_U, FACE_CY, EYE_SCALE, false},
       [VIEW_THEME] = {47, 98, EYE_SCALE * 0.9f, true},
@@ -581,6 +589,7 @@ static void show_view(uint32_t now_ms) {
   }
   eye_show(&s_ghost_l, view == VIEW_TIMER);
   eye_show(&s_ghost_r, view == VIEW_TIMER);
+  if (view != VIEW_CLOCK) ui_clock_show(NULL, false);
   ui_message_show(!s_alert ? NULL : (s_alert == TIMER_FOCUS ? "Time for a break" : "Break is over"));
   ui_settings_show(s_alert ? SET_NONE : s_set_page, &s_settings, charging());
   lvgl_port_unlock();
@@ -646,7 +655,11 @@ static void set_brightness(int brightness, uint32_t now_ms) {
 }
 
 // One frame of an open settings page.
+#define REPEAT_AFTER_MS 450  // of holding an arrow
+#define REPEAT_EVERY_MS 120
+
 static void settings_touch(bool touched, int x, gesture_type_t g, uint32_t now_ms) {
+  static uint32_t repeat_ms;  // when a held arrow steps again; 0 if none is held
   static bool dragging, was_charging;
   if (touched) s_settings_used_ms = now_ms;
 
@@ -677,6 +690,20 @@ static void settings_touch(bool touched, int x, gesture_type_t g, uint32_t now_m
       s_settings.mood = (uint8_t)mood;
       apply_mood(now_ms);
       settings_refresh();
+      sound_play(&SND_TAP);
+    }
+  }
+
+  if (s_set_page == SET_TIME || s_set_page == SET_DATE) {
+    if (!touched) repeat_ms = 0;
+    bool step = g == GESTURE_TAP;
+    if (step && touched) repeat_ms = now_ms + REPEAT_AFTER_MS;
+    if (repeat_ms && now_ms >= repeat_ms) {
+      step = true;
+      repeat_ms = now_ms + REPEAT_EVERY_MS;
+    }
+    if (step) {
+      clock_adjust(ui_time_field_at(s_set_page, s_gesture.press_x), s_gesture.press_y < 120 ? 1 : -1);
       sound_play(&SND_TAP);
     }
   }
@@ -771,7 +798,7 @@ static void timer_tick(uint32_t now_ms) {
     cycle = UINT32_MAX;
     show_view(now_ms);
   }
-  if (focus_timer_running(&s_timer)) mood_player_stay_awake(&s_mood, now_ms);
+  if (focus_timer_running(&s_timer) || s_page == PAGE_CLOCK) mood_player_stay_awake(&s_mood, now_ms);
   if (!s_alert) return;
 
   if (now_ms - s_alert_t0_ms >= ALERT_MAX_MS) {
@@ -919,6 +946,8 @@ void app_main(void) {
       if (page >= 0 && page < PAGE_COUNT) go_to_page((page_t)page, uptime_ms);
     } else if (view == VIEW_TIMER) {
       timer_gesture(g, uptime_ms);
+    } else if (view == VIEW_CLOCK && !clock_is_set() && g == GESTURE_TAP) {
+      settings_go(SET_TIME, uptime_ms);
     } else {
       if (g == GESTURE_PRESS) mood_player_press(&s_mood, uptime_ms);
       if (g == GESTURE_PRESS_CANCEL) mood_player_press_cancel(&s_mood);
@@ -938,7 +967,7 @@ void app_main(void) {
 #ifdef NOI_SELFTEST
     // Runs a 65s script of reactions and controls, to measure the frame rate
     // in each and check saving, without anyone touching the device.
-    static uint32_t st_next = 4000, st_n = NOI_SELFTEST == 2 ? 11 : 0;  // 2: just the timer
+    static uint32_t st_next = 4000, st_n = NOI_SELFTEST == 2 ? 11 : (NOI_SELFTEST == 3 ? 20 : 0);  // 2: timer, 3: clock
     static int st_brightness = -1;  // put back afterwards
     if (st_brightness < 0) st_brightness = s_settings.brightness;
     if (uptime_ms >= st_next) {
@@ -964,6 +993,11 @@ void app_main(void) {
         case 12: go_to_page(PAGE_FACE, uptime_ms); break;
         case 14: alert_answer(uptime_ms); break;
         case 15: focus_timer_reset(&s_timer); break;
+        case 20: go_to_page(PAGE_CLOCK, uptime_ms); break;
+        case 21: settings_go(SET_TIME, uptime_ms); clock_adjust(CLOCK_MINUTE, 1); break;
+        case 22: settings_go(SET_DATE, uptime_ms); clock_adjust(CLOCK_MONTH, -1); break;
+        case 23: settings_go(SET_NONE, uptime_ms); react_to_pat(uptime_ms); break;
+        case 24: react_to_shake(uptime_ms); break;
         default: break;
       }
     }

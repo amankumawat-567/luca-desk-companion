@@ -4,6 +4,8 @@
 #pragma once
 
 #include <stdbool.h>
+#include <time.h>
+#include "clock.h"
 #include "lvgl.h"
 #include "settings.h"
 
@@ -12,6 +14,8 @@ typedef enum {
   SET_BRIGHTNESS = 0,
   SET_MOOD,
   SET_THEME,
+  SET_TIME,
+  SET_DATE,
   SET_COUNT,
 } set_page_t;
 
@@ -23,14 +27,20 @@ void ui_settings_show(set_page_t page, const settings_t *s, bool charging);
 // Just the slider and its number, cheap enough for every frame of a drag.
 void ui_brightness_set(int brightness);
 
+// Fills in the time and date pages. Cheap to call every frame.
+void ui_time_set(const struct tm *t);
+
 // Where touches land.
 bool ui_on_slider(int y);
 int ui_brightness_at(int x);
 int ui_mood_at(int x, int y);  // a settings_t mood, or -1
+clock_field_t ui_time_field_at(set_page_t page, int x);  // on the time and date pages
 
 // The timer page's text and controls.
 typedef enum { TIMER_UI_NONE, TIMER_UI_READY, TIMER_UI_RUNNING, TIMER_UI_PAUSED } timer_ui_t;
 void ui_timer_show(timer_ui_t mode, bool is_break, int value);  // minutes when ready, else seconds left
+
+void ui_clock_show(const struct tm *t, bool is_set);  // NULL hides it. Cheap to call every frame.
 
 void ui_message_show(const char *msg);  // under the eyes; NULL hides it
 void ui_face_bar(float left);           // time left as a thin bar, 0..1; negative hides it

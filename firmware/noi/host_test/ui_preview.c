@@ -99,5 +99,15 @@ int main(int argc, char **argv) {
   ui_message_show(NULL); f = mood_still(MOOD_IDLE);
   eye_place(&l, 96, 120, 2); eye_place(&r, 200, 120, 2); eye_set_params(&l, &f.l); eye_set_params(&r, &f.r);
   ui_face_bar(0.6f); save(dir, "u_facebar");
+  ui_face_bar(-1);
+  eye_place(&l, 126, 54, 0.85f); eye_place(&r, 170, 54, 0.85f);
+  struct tm t = {.tm_year = 126, .tm_mon = 11, .tm_mday = 24, .tm_hour = 10, .tm_min = 24, .tm_wday = 4, .tm_yday = 357};
+  ui_clock_show(&t, true); save(dir, "v_clock");
+  ui_clock_show(&t, false); save(dir, "v_unset");
+  ui_clock_show(NULL, false);
+  eye_show(&l, false); eye_show(&r, false);
+  ui_time_set(&t);
+  ui_settings_show(SET_TIME, &s, true); save(dir, "v_time");
+  ui_settings_show(SET_DATE, &s, true); save(dir, "v_date");
   return 0;
 }
