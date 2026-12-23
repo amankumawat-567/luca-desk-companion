@@ -1,0 +1,143 @@
+#include "eye_model.h"
+
+#include <math.h>
+#include <string.h>
+
+// Noi's own eye colour — the PRD is explicit that Noi uses its own shape,
+// colour and sounds rather than copying Deskimon's.
+#define NOI_EYE_COLOR 0x4FE0C8
+
+static void px_add(uint8_t *px, float a) {
+  if (a <= 0.0f) return;
+  int v = *px + (int)(a * 255.0f + 0.5f);
+  *px = v > 255 ? 255 : (uint8_t)v;
+}
+
+// Fills one canvas column from y0 to y1 (fractional, for antialiased ends)
+// at `cov` coverage.
+static void col_fill(uint8_t *buf, int stride, int h, int col, float y0, float y1, float cov) {
+  if (y1 <= 0.0f || y0 >= (float)h || y1 <= y0) return;
+  if (y0 < 0.0f) y0 = 0.0f;
+  if (y1 > (float)h) y1 = (float)h;
+
+  int i0 = (int)y0;
+  int i1 = (int)y1;
+  if (i1 >= h) i1 = h - 1;
+  if (i0 > i1) return;
+
+  if (i0 == i1) {
+    px_add(&buf[(size_t)i0 * stride + col], (y1 - y0) * cov);
+    return;
+  }
+  px_add(&buf[(size_t)i0 * stride + col], ((float)(i0 + 1) - y0) * cov);
+  uint8_t full = (uint8_t)(cov * 255.0f + 0.5f);
+  for (int i = i0 + 1; i < i1; i++) buf[(size_t)i * stride + col] = full;
+  px_add(&buf[(size_t)i1 * stride + col], (y1 - (float)i1) * cov);
+}
+
+// Scanned by column: for each x across the eye, the lid line and the cheek
+// curve are both functions of x, so every column is one unbroken vertical
+// span — which keeps the whole shape, lids and all, to a single pass.
+static int clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+static void eye_render(eye_t *eye) {
+  const eye_params_t *p = &eye->params;
+  memset(eye->buf, 0, (size_t)eye->stride * eye->h);
+
+  const float A = p->w * 0.5f * EYE_SCALE;  // half width, device px
+  const float B = p->h * 0.5f * EYE_SCALE;  // half height, device px
+  const float gx = p->gx * EYE_SCALE;
+  const float gy = p->gy * EYE_SCALE;
+  const float half_w = eye->w * 0.5f;
+  const float half_h = eye->h * 0.5f;
+  const bool drawn = (A >= 0.5f && B >= 0.25f);
+
+  if (drawn) {
+    const float inv_n = 1.0f / p->n;
+
+    for (int col = 0; col < eye->w; col++) {
+      // X = this column's distance from the eye's (gaze-shifted) centre.
+      float X = ((float)col + 0.5f - half_w) - gx;
+      float ax = fabsf(X) / A;
+      if (ax >= 1.0f) continue;
+
+      // Fade the outermost column or two so the left/right tips aren't stepped.
+      float cov = A - fabsf(X);
+      if (cov > 1.0f) cov = 1.0f;
+      if (cov <= 0.0f) continue;
+
+      float y_half = B * powf(1.0f - powf(ax, p->n), inv_n);
+      float upper = -B + p->lid * 2.0f * B - eye->side * p->slant * X;
+      float lower = B - p->cheek * 1.15f * B * (1.0f - ax * ax);
+
+      float ylo = upper > -y_half ? upper : -y_half;
+      float yhi = lower < y_half ? lower : y_half;
+      if (yhi <= ylo) continue;
+
+      col_fill(eye->buf, eye->stride, eye->h, col, half_h + gy + ylo, half_h + gy + yhi, cov);
+    }
+  }
+
+  // Redraw only the box the eye actually occupies, unioned with last
+  // frame's so the old pose is cleared. Invalidating the whole canvas
+  // instead costs ~2x the pixels, and at this size LVGL's software
+  // rotation plus the SPI push is the entire frame budget (M11).
+  const int ox = eye->cx - eye->w / 2;
+  const int oy = eye->cy - eye->h / 2;
+  lv_area_t cur;
+  if (drawn) {
+    cur.x1 = ox + clampi((int)(half_w + gx - A) - 1, 0, eye->w - 1);
+    cur.x2 = ox + clampi((int)(half_w + gx + A) + 1, 0, eye->w - 1);
+    cur.y1 = oy + clampi((int)(half_h + gy - B) - 1, 0, eye->h - 1);
+    cur.y2 = oy + clampi((int)(half_h + gy + B) + 1, 0, eye->h - 1);
+  }
+
+  lv_area_t dirty;
+  if (drawn && eye->has_prev) {
+    dirty.x1 = LV_MIN(cur.x1, eye->prev_dirty.x1);
+    dirty.y1 = LV_MIN(cur.y1, eye->prev_dirty.y1);
+    dirty.x2 = LV_MAX(cur.x2, eye->prev_dirty.x2);
+    dirty.y2 = LV_MAX(cur.y2, eye->prev_dirty.y2);
+  } else if (drawn) {
+    dirty = cur;
+  } else if (eye->has_prev) {
+    dirty = eye->prev_dirty;
+  } else {
+    return;
+  }
+  lv_obj_invalidate_area(eye->canvas, &dirty);
+
+  eye->has_prev = drawn;
+  if (drawn) eye->prev_dirty = cur;
+}
+
+void eye_create(eye_t *eye, lv_obj_t *parent, int socket_cx, int socket_cy, float side, uint8_t *buf) {
+  eye->buf = buf;
+  eye->w = EYE_CANVAS_W;
+  eye->h = EYE_CANVAS_H;
+  eye->stride = EYE_CANVAS_W;
+  eye->cx = socket_cx;
+  eye->cy = socket_cy;
+  eye->side = side;
+  eye->params = eye_params_neutral();
+  eye->has_prev = false;
+
+  lv_obj_t *c = lv_canvas_create(parent);
+  lv_obj_remove_style_all(c);
+  lv_obj_clear_flag(c, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+  lv_canvas_set_buffer(c, buf, EYE_CANVAS_W, EYE_CANVAS_H, LV_COLOR_FORMAT_A8);
+  lv_obj_set_pos(c, socket_cx - EYE_CANVAS_W / 2, socket_cy - EYE_CANVAS_H / 2);
+  lv_obj_set_style_image_recolor(c, lv_color_hex(NOI_EYE_COLOR), 0);
+  lv_obj_set_style_image_recolor_opa(c, LV_OPA_COVER, 0);
+  eye->canvas = c;
+
+  lv_draw_buf_t *db = lv_canvas_get_draw_buf(c);
+  if (db && db->header.stride) eye->stride = (int)db->header.stride;
+
+  eye_render(eye);
+}
+
+void eye_set_params(eye_t *eye, const eye_params_t *p) {
+  eye->params = *p;
+  eye_render(eye);
+}

@@ -5,15 +5,19 @@
 // ES8311 speaker over I2S). The SDK app runtime (firmware/cheekoai_base)
 // doesn't drive the display yet, so this still talks to the board directly.
 //
-// Phase 0 of the Noi implementation plan: fork the demo and apply the fixes
-// the product requirements doc's "fit with the Cheeko Gotchi" gap table
-// calls for before any mood/animation work starts:
-//   - a relative (u, v) coordinate system for the face, centred at x=148
-//     (the actual horizontal centre of this 296-wide rotated canvas, vs.
-//     the demo's x=176 which was centred for the wrong width)
-//   - no "tap to talk" label or talking mode (not part of Noi)
-//   - tap-vs-swipe gesture detection, so later phases (settings, clock) can
-//     tell a swipe from a pat instead of treating all contact as a tap
+// Phase 0 forked the demo and applied the product requirements doc's "fit
+// with the Cheeko Gotchi" gap-table fixes: a relative (u, v) face-local
+// coordinate system centred at x=148, no "tap to talk" label/mode, and
+// tap-vs-swipe gesture detection.
+//
+// Phase 1 replaces the forked demo's cartoon face with Noi's own design,
+// as specified by the PRD and its animation sheet: Noi IS a pair of
+// animated eyes on a dark ground — no head, ears, chin, nose or mouth.
+// Each eye is one superellipse whose size, gaze, lid, slant and lower-lid
+// curve are animated (eye_model.c); every mood is that same shape under
+// different parameters (mood_player.c), picked by a weighted-random
+// scheduler (mood_scheduler.c) and blended on change so one animation can
+// interrupt another without a jump.
 //
 // Target board: Cheeko Gotchi v1.2 (ESP32-S3).
 
@@ -37,6 +41,9 @@
 #include "freertos/task.h"
 #include "lvgl.h"
 #include "nvs_flash.h"
+
+#include "eye_model.h"
+#include "mood_player.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -76,12 +83,11 @@ static const char *TAG = "cheeko-noi";
 #define LCD_V_RES 240
 #define LCD_SPI_HOST SPI2_HOST
 
-// Face palette — matches sdk/include/cheeko.h's Color constants / app.cc literals.
-#define COLOR_BG 0x101820
-#define COLOR_AMBER 0xffd166
-#define COLOR_WHITE 0xffffff
-#define COLOR_BLACK 0x000000
-#define COLOR_CHIN 0xfff4cf
+// Noi is two eyes on a dark ground, nothing else. Near-black rather than
+// pure black: Deskimon's AMOLED can switch pixels off, this LCD's backlight
+// glows regardless, so a deliberate dark ink reads better than a "black"
+// that isn't one.
+#define COLOR_BG 0x0a0e14
 
 static inline int imin(int a, int b) { return a < b ? a : b; }
 static inline int imax(int a, int b) { return a > b ? a : b; }
@@ -92,13 +98,24 @@ static inline int imax(int a, int b) { return a > b ? a : b; }
 // Every feature is a constant offset from one face origin (FACE_CX, FACE_CY)
 // instead of an absolute screen literal. Re-centring the face, or swapping
 // in a themed layout later (S6), only ever touches FACE_CX/FACE_CY or the
-// offset table below — never the drawing code. face_xy() is the one place
+// offsets below — never the drawing code. face_xy() is the one place
 // (u, v) -> (x, y) happens, so the "keep every feature >=24px from every
 // edge" limit (this LCD's documented edge noise when rotated) is checked
 // once here instead of audited per literal.
+//
+// The device is viewed in landscape, so the rotated 296x240 canvas is what
+// the viewer sees: u runs left-to-right, v runs top-to-bottom. The eyes sit
+// side by side at u = +-EYE_SOCKET_U.
 // ---------------------------------------------------------------------------
-#define FACE_CX 148  // horizontal centre of the 296-wide rotated canvas
-#define FACE_CY 121
+#define FACE_CX 148  // centre of the 296-wide axis
+#define FACE_CY 120  // centre of the 240-tall axis
+
+// The sheet's eyes are 26 units either side of centre (see EYE_SCALE).
+#define EYE_SOCKET_U 52
+
+// Target frame period. 30ms = 33fps, comfortably above M11's 30fps floor
+// and under the ~35fps ceiling a full-screen SPI transfer imposes.
+#define FRAME_PERIOD_MS 30
 
 #define EDGE_MARGIN_PX 24
 
@@ -121,11 +138,12 @@ static bool s_audio_ready;
 static esp_lcd_panel_io_handle_t s_io;
 static esp_lcd_panel_handle_t s_panel;
 
-// LVGL objects for the two drawable face states (created once, toggled by flag).
-static lv_obj_t *eye_l_pupil, *eye_l_hi, *eye_r_pupil, *eye_r_hi;  // open eyes
-static lv_obj_t *eye_l_line, *eye_r_line;                          // blink eyes
-static lv_obj_t *mouth_circle, *mouth_fill;                        // open mouth
-static lv_obj_t *mouth_line_l, *mouth_line_r;                      // closed mouth (smile)
+static eye_t s_eye_l, s_eye_r;
+static mood_player_t s_mood;
+
+// A8 alpha masks the eyes are rasterised into (~11.5 KB each).
+static uint8_t s_eye_buf_l[EYE_CANVAS_W * EYE_CANVAS_H] __attribute__((aligned(4)));
+static uint8_t s_eye_buf_r[EYE_CANVAS_W * EYE_CANVAS_H] __attribute__((aligned(4)));
 
 // ---------------------------------------------------------------------------
 // I2C
@@ -327,132 +345,22 @@ static void display_init(void) {
   ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(s_panel, true));
 }
 
-// ---------------------------------------------------------------------------
-// Face drawing helpers — direct LVGL translation of examples/animated_face's
-// Display primitives (FillCircle / Line / FillRect / CenterText).
-// ---------------------------------------------------------------------------
-static lv_obj_t *mk_circle(lv_obj_t *parent, int u, int v, int r, uint32_t rgb) {
-  int cx, cy;
-  face_xy(u, v, &cx, &cy);
-  lv_obj_t *o = lv_obj_create(parent);
-  lv_obj_remove_style_all(o);
-  lv_obj_clear_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_size(o, r * 2, r * 2);
-  lv_obj_set_pos(o, cx - r, cy - r);
-  lv_obj_set_style_radius(o, LV_RADIUS_CIRCLE, 0);
-  lv_obj_set_style_bg_color(o, lv_color_hex(rgb), 0);
-  lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
-  return o;
-}
-static lv_obj_t *mk_rect(lv_obj_t *parent, int u, int v, int w, int h, uint32_t rgb) {
-  int x, y;
-  face_xy(u, v, &x, &y);
-  lv_obj_t *o = lv_obj_create(parent);
-  lv_obj_remove_style_all(o);
-  lv_obj_clear_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_size(o, w, h);
-  lv_obj_set_pos(o, x, y);
-  lv_obj_set_style_bg_color(o, lv_color_hex(rgb), 0);
-  lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
-  return o;
-}
-static lv_obj_t *mk_line(lv_obj_t *parent, int u1, int v1, int u2, int v2, uint32_t rgb) {
-  static lv_point_precise_t pts[4][2];
-  static int next = 0;
-  int x1, y1, x2, y2;
-  face_xy(u1, v1, &x1, &y1);
-  face_xy(u2, v2, &x2, &y2);
-  lv_point_precise_t *p = pts[next++ % 4];
-  p[0].x = x1; p[0].y = y1;
-  p[1].x = x2; p[1].y = y2;
-  lv_obj_t *o = lv_line_create(parent);
-  lv_obj_remove_style_all(o);
-  lv_line_set_points(o, p, 2);
-  lv_obj_set_style_line_width(o, 4, 0);
-  lv_obj_set_style_line_color(o, lv_color_hex(rgb), 0);
-  lv_obj_set_style_line_rounded(o, true, 0);
-  return o;
-}
-
-// Builds the static (never-changing) part of the face and the two toggleable
-// variants for eyes/mouth. Mirrors AnimatedFaceApp::DrawFace() in paint order.
-//
-// Coordinates below are face-local (u, v) offsets from (FACE_CX, FACE_CY) —
-// derived from the demo's old absolute layout (itself examples/animated_face's
-// portrait design, rotated 90° left then 180° to compensate this panel's
-// rotation quirk; see the demo's history for that derivation) by subtracting
-// its old head anchor (176, 121). Recentring the face to FACE_CX=148 is now
-// just that one constant, not a re-derivation of every literal.
+// Noi's whole face: a dark ground and two eyes, close together. There is no
+// head, ears, chin, nose or mouth — the PRD describes Noi as "a pair of
+// animated eyes", and Deskimon (what v1 matches) as "two eyes, a handful of
+// moods, three inputs and one settings screen… no mouth, text or
+// notifications on its face". The cartoon head this was forked with came
+// from the SDK's generic animated-face example, not from Noi.
 static void face_create(void) {
   lv_obj_t *scr = lv_screen_active();
   lv_obj_set_style_bg_color(scr, lv_color_hex(COLOR_BG), 0);
   lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
 
-  mk_circle(scr, 0, 0, 78, COLOR_AMBER);     // head
-  mk_circle(scr, 10, -34, 38, COLOR_WHITE);  // left ear
-  mk_circle(scr, 10, 34, 38, COLOR_WHITE);   // right ear
-  mk_circle(scr, -44, 0, 46, COLOR_CHIN);    // lower face/chin
-
-  // Open eyes: black pupil + white highlight.
-  eye_l_pupil = mk_circle(scr, 12, -34, 10, COLOR_BLACK);
-  eye_r_pupil = mk_circle(scr, 12, 34, 10, COLOR_BLACK);
-  eye_l_hi = mk_circle(scr, 16, -30, 3, COLOR_WHITE);
-  eye_r_hi = mk_circle(scr, 16, 38, 3, COLOR_WHITE);
-  // Blink eyes: closed lines, hidden until a blink frame.
-  eye_l_line = mk_line(scr, 12, -46, 12, -22, COLOR_BLACK);
-  eye_r_line = mk_line(scr, 12, 22, 12, 46, COLOR_BLACK);
-  lv_obj_add_flag(eye_l_line, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_add_flag(eye_r_line, LV_OBJ_FLAG_HIDDEN);
-
-  mk_circle(scr, -26, 0, 7, COLOR_BLACK);  // nose
-
-  // Closed mouth: smile made of two lines.
-  mouth_line_l = mk_line(scr, -54, -14, -64, 0, COLOR_BLACK);
-  mouth_line_r = mk_line(scr, -64, 0, -54, 14, COLOR_BLACK);
-  // Open mouth: black oval + lighter inner fill. Unused until Phase 2 gives
-  // moods a reason to open it; always hidden for now.
-  mouth_circle = mk_circle(scr, -56, 0, 14, COLOR_BLACK);
-  mouth_fill = mk_rect(scr, -56, -12, 10, 24, COLOR_CHIN);
-  lv_obj_add_flag(mouth_circle, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_add_flag(mouth_fill, LV_OBJ_FLAG_HIDDEN);
-}
-
-// Applies one animation frame. Only touches LVGL state that actually changed,
-// so this is cheap to call every loop iteration.
-static void face_update(bool blink, bool mouth_open) {
-  static bool prev_blink = false, prev_mouth_open = false, first = true;
-  if (!first && blink == prev_blink && mouth_open == prev_mouth_open) return;
-  first = false;
-  prev_blink = blink;
-  prev_mouth_open = mouth_open;
-
-  if (blink) {
-    lv_obj_clear_flag(eye_l_line, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_clear_flag(eye_r_line, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(eye_l_pupil, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(eye_r_pupil, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(eye_l_hi, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(eye_r_hi, LV_OBJ_FLAG_HIDDEN);
-  } else {
-    lv_obj_add_flag(eye_l_line, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(eye_r_line, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_clear_flag(eye_l_pupil, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_clear_flag(eye_r_pupil, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_clear_flag(eye_l_hi, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_clear_flag(eye_r_hi, LV_OBJ_FLAG_HIDDEN);
-  }
-
-  if (mouth_open) {
-    lv_obj_clear_flag(mouth_circle, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_clear_flag(mouth_fill, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(mouth_line_l, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(mouth_line_r, LV_OBJ_FLAG_HIDDEN);
-  } else {
-    lv_obj_add_flag(mouth_circle, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(mouth_fill, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_clear_flag(mouth_line_l, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_clear_flag(mouth_line_r, LV_OBJ_FLAG_HIDDEN);
-  }
+  int lx, ly, rx, ry;
+  face_xy(-EYE_SOCKET_U, 0, &lx, &ly);
+  face_xy(EYE_SOCKET_U, 0, &rx, &ry);
+  eye_create(&s_eye_l, scr, lx, ly, +1.0f, s_eye_buf_l);
+  eye_create(&s_eye_r, scr, rx, ry, -1.0f, s_eye_buf_r);
 }
 
 // ---------------------------------------------------------------------------
@@ -499,20 +407,39 @@ void app_main(void) {
   lv_display_t *disp = lvgl_port_add_disp(&disp_cfg);
   gpio_set_level(PIN_LCD_BL, 1);  // backlight on
 
+  uint32_t boot_ms = (uint32_t)(esp_timer_get_time() / 1000);
+  srand(boot_ms ? boot_ms : 1);  // mood/blink/glance timing only — no crypto use
+
   if (lvgl_port_lock(0)) {
-    // 90° left (CCW): LVGL then reports LCD_H_RES x LCD_V_RES (296x240),
-    // matching the landscape coordinates face_create() lays out in.
-    lv_display_set_rotation(disp, LV_DISPLAY_ROTATION_270);
+    // LVGL then reports LCD_H_RES x LCD_V_RES (296x240), the landscape
+    // canvas face_create() lays out in, with x running left-to-right and y
+    // top-to-bottom as the device is actually viewed.
+    //
+    // ROTATION_90, not 270: on this panel 270 lands the picture 180° out
+    // (lids close upward, sad's slant lands on the inner corners). The
+    // demo this was forked from hit the same thing and pre-rotated its
+    // artwork 180° to compensate; fixing the rotation itself instead keeps
+    // LVGL's own axes usable for anything drawn later, text included.
+    lv_display_set_rotation(disp, LV_DISPLAY_ROTATION_90);
     face_create();
-    face_update(/*blink=*/false, /*mouth_open=*/false);
+    mood_player_init(&s_mood, boot_ms);
+    face_params_t f = mood_player_tick(&s_mood, boot_ms);
+    eye_set_params(&s_eye_l, &f.l);
+    eye_set_params(&s_eye_r, &f.r);
     lvgl_port_unlock();
   }
 
   s_audio_ready = audio_init();
   ESP_LOGI(TAG, "audio=%d", s_audio_ready);
 
+  int64_t prev_frame_us = esp_timer_get_time();
+  int64_t work_acc_us = 0, period_acc_us = 0;
+  int frames = 0;
+  uint32_t last_report_ms = boot_ms;
+
   while (1) {
-    uint32_t uptime_ms = (uint32_t)(esp_timer_get_time() / 1000);
+    int64_t frame_start_us = esp_timer_get_time();
+    uint32_t uptime_ms = (uint32_t)(frame_start_us / 1000);
 
     int rx, ry;
     bool touched = touch_read(&rx, &ry);
@@ -529,12 +456,31 @@ void app_main(void) {
       default: break;
     }
 
-    bool blink = (uptime_ms % 3600) > 3440;
+    face_params_t f = mood_player_tick(&s_mood, uptime_ms);
     if (lvgl_port_lock(0)) {
-      face_update(blink, /*mouth_open=*/false);
+      eye_set_params(&s_eye_l, &f.l);
+      eye_set_params(&s_eye_r, &f.r);
       lvgl_port_unlock();
     }
 
-    vTaskDelay(pdMS_TO_TICKS(30));
+    // Pace to a steady frame period rather than sleeping a fixed amount on
+    // top of however long the frame took, so the rate M11 asks for is the
+    // rate we actually hold. Reported every 2s to check it on the device.
+    int64_t work_us = esp_timer_get_time() - frame_start_us;
+    work_acc_us += work_us;
+    period_acc_us += frame_start_us - prev_frame_us;
+    prev_frame_us = frame_start_us;
+    frames++;
+    if (uptime_ms - last_report_ms >= 2000 && frames > 0) {
+      ESP_LOGI(TAG, "fps=%.1f work=%.1fms", frames * 1000000.0f / (float)period_acc_us,
+               work_acc_us / 1000.0f / frames);
+      frames = 0;
+      work_acc_us = 0;
+      period_acc_us = 0;
+      last_report_ms = uptime_ms;
+    }
+
+    int32_t delay_ms = FRAME_PERIOD_MS - (int32_t)(work_us / 1000);
+    vTaskDelay(pdMS_TO_TICKS(delay_ms > 2 ? delay_ms : 2));
   }
 }
