@@ -213,12 +213,13 @@ void mood_player_init(mood_player_t *mp, uint32_t now_ms) {
   idle_reset_timers(mp, now_ms);
 }
 
-void mood_player_pat(mood_player_t *mp, uint32_t now_ms) {
+mood_t mood_player_pat(mood_player_t *mp, uint32_t now_ms) {
+  const mood_t was = mp->playing;
   mp->last_touched_ms = now_ms;
   if (mp->playing == MOOD_SAD || mp->playing == MOOD_DROWSY || mp->playing == MOOD_ASLEEP) {
     set_background(mp, MOOD_IDLE, now_ms);
   }
-  if (mp->dizzy) return;  // dizzy outranks happy
+  if (mp->dizzy) return was;  // dizzy outranks happy
 
   if (!mp->happy) {
     mp->happy = true;
@@ -228,6 +229,7 @@ void mood_player_pat(mood_player_t *mp, uint32_t now_ms) {
     start_blend(mp, now_ms, 100);
   }
   mp->happy_until_ms = now_ms + 2000;
+  return was;
 }
 
 void mood_player_shake(mood_player_t *mp, uint32_t now_ms) {

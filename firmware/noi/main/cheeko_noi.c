@@ -50,6 +50,7 @@
 #include "power_button.h"
 #include "settings.h"
 #include "shake_detector.h"
+#include "sound_synth.h"
 #include "ui.h"
 #include "zzz.h"
 
@@ -106,7 +107,6 @@ static const char *TAG = "cheeko-noi";
 // that isn't one.
 #define COLOR_BG 0x0a0e14
 
-static inline int imin(int a, int b) { return a < b ? a : b; }
 
 // ---------------------------------------------------------------------------
 // Face-local (u, v) coordinate system.
@@ -151,6 +151,7 @@ static i2c_master_bus_handle_t s_i2c_bus;
 static i2c_master_dev_handle_t s_dev_cst810, s_dev_es8311, s_dev_accel;
 static i2s_chan_handle_t s_tx_chan;
 static bool s_accel_ready;
+static volatile bool s_sound_playing;
 static esp_lcd_panel_io_handle_t s_io;
 static esp_lcd_panel_handle_t s_panel;
 
@@ -239,7 +240,10 @@ static bool accel_poll_shake(uint32_t now_ms) {
     float x = 2.0f * ((int16_t)((b[1] << 8) | b[0]) >> 4);
     float y = 2.0f * ((int16_t)((b[3] << 8) | b[2]) >> 4);
     float z = 2.0f * ((int16_t)((b[5] << 8) | b[4]) >> 4);
-    shaken |= shake_detector_feed(&s_shake, x, y, z, now_ms - (uint32_t)(n - 1 - i) * 10);
+    // The speaker shakes the board too: without this the dizzy sound could
+    // set off another shake, and so on.
+    if (s_sound_playing) s_shake.swings = 0;
+    else shaken |= shake_detector_feed(&s_shake, x, y, z, now_ms - (uint32_t)(n - 1 - i) * 10);
   }
   return shaken;
 }
@@ -329,6 +333,10 @@ static bool audio_init(void) {
 
   i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
   chan_cfg.auto_clear = true;
+  // 30ms of buffer, not the default 90: a sound has to start within 100ms of
+  // its trigger even when it cuts off another.
+  chan_cfg.dma_desc_num = 6;
+  chan_cfg.dma_frame_num = 80;
   if (i2s_new_channel(&chan_cfg, &s_tx_chan, NULL) != ESP_OK) return false;
   i2s_std_config_t std = {
       .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(AUDIO_SAMPLE_RATE),
@@ -342,54 +350,64 @@ static bool audio_init(void) {
   return dac;
 }
 
-// Sound plays in its own task so a chirp never holds up a frame (M11). The
-// only callers are reactions to a touch, which is what keeps Noi silent the
-// rest of the time (M6).
-typedef struct {
-  float from_hz, to_hz;
-  int ms, amp;
-} sound_t;
-
-static const sound_t SOUND_PAT = {.from_hz = 880, .to_hz = 1400, .ms = 90, .amp = 14000};
-
+// Sound plays in its own task so it never holds up a frame (M11). Every sound
+// answers a touch, a shake, a button or a finished timer, which is what keeps
+// Noi silent the rest of the time (M6).
 static QueueHandle_t s_sound_q;
 static settings_t s_settings;
 
-// Never blocks. A newer sound replaces one still waiting to start. Loudness
-// follows the square of the volume step, which sounds more even than linear.
-static void sound_play(const sound_t *snd) {
-  if (!s_sound_q || s_settings.volume == 0) return;
-  sound_t out = *snd;
-  out.amp = snd->amp * s_settings.volume * s_settings.volume / (VOLUME_MAX * VOLUME_MAX);
-  xQueueOverwrite(s_sound_q, &out);
+// Never blocks. Cuts off whatever is playing.
+static void sound_play(const noi_sound_t *snd) {
+  if (s_sound_q && s_settings.volume > 0) xQueueOverwrite(s_sound_q, &snd);
 }
+
+#define SOUND_CHUNK 64  // 4ms
 
 static void sound_task(void *arg) {
   (void)arg;
-  sound_t snd;
+  const noi_sound_t *snd = NULL;
   while (1) {
-    xQueueReceive(s_sound_q, &snd, portMAX_DELAY);
-    int16_t buf[64 * 2];
-    int total = (AUDIO_SAMPLE_RATE * snd.ms) / 1000;
-    float phase = 0;
-    for (int f = 0; f < total; f += 64) {
-      int n = imin(64, total - f);
-      for (int i = 0; i < n; ++i) {
-        float k = (float)(f + i) / total;
-        phase += 2.0f * (float)M_PI * (snd.from_hz + (snd.to_hz - snd.from_hz) * k) / AUDIO_SAMPLE_RATE;
-        int16_t v = (int16_t)(sinf(phase) * (1.0f - k) * snd.amp);
-        buf[i * 2] = v;
-        buf[i * 2 + 1] = v;
+    if (!snd) xQueueReceive(s_sound_q, &snd, portMAX_DELAY);
+    s_sound_playing = true;
+    synth_t synth;
+    synth_start(&synth, snd);
+    snd = NULL;
+    // A volume step's loudness is its square, which sounds more even than linear.
+    float gain = 32000.0f * s_settings.volume * s_settings.volume / (VOLUME_MAX * VOLUME_MAX);
+
+    bool more = true;
+    while (more) {
+      // A newer sound fades this one out over one last chunk, so it doesn't click.
+      bool cut = xQueueReceive(s_sound_q, &snd, 0) == pdTRUE;
+      int16_t buf[SOUND_CHUNK * 2];
+      for (int i = 0; i < SOUND_CHUNK; ++i) {
+        float v = 0.0f;
+        more = more && synth_next(&synth, &v);
+        if (cut) v *= 1.0f - (float)i / SOUND_CHUNK;
+        buf[i * 2] = buf[i * 2 + 1] = (int16_t)(v * gain);
       }
       size_t w = 0;
-      i2s_channel_write(s_tx_chan, buf, n * 2 * sizeof(int16_t), &w, portMAX_DELAY);
+      i2s_channel_write(s_tx_chan, buf, sizeof(buf), &w, portMAX_DELAY);
+      if (cut) break;
+    }
+    if (!snd) {
+      vTaskDelay(pdMS_TO_TICKS(60));  // what's buffered still has to come out
+      s_sound_playing = false;
     }
   }
 }
 
+// One of three pat sounds, never the same twice in a row.
+static void sound_play_pat(void) {
+  static const noi_sound_t *const PATS[] = {&SND_PAT_A, &SND_PAT_B, &SND_PAT_C};
+  static int last = 0;
+  last = (last + 1 + rand() % 2) % 3;
+  sound_play(PATS[last]);
+}
+
 static bool sound_init(void) {
   if (!audio_init()) return false;
-  s_sound_q = xQueueCreate(1, sizeof(sound_t));
+  s_sound_q = xQueueCreate(1, sizeof(const noi_sound_t *));
   return s_sound_q && xTaskCreate(sound_task, "sound", 4096, NULL, 5, NULL) == pdPASS;
 }
 
@@ -512,12 +530,15 @@ static void on_render_ready(lv_event_t *e) {
 }
 
 static void react_to_pat(uint32_t now_ms) {
-  mood_player_pat(&s_mood, now_ms);
-  sound_play(&SOUND_PAT);
+  mood_t was = mood_player_pat(&s_mood, now_ms);
+  if (was == MOOD_ASLEEP) sound_play(&SND_WAKE);
+  else if (was == MOOD_SAD) sound_play(&SND_COMFORT);
+  else sound_play_pat();
   ESP_LOGI(TAG, "pat");
 }
 static void react_to_shake(uint32_t now_ms) {
   mood_player_shake(&s_mood, now_ms);
+  sound_play(&SND_DIZZY);
   ESP_LOGI(TAG, "shake");
 }
 
@@ -575,6 +596,7 @@ static void change_volume(int step, uint32_t now_ms) {
     ui_volume_show(s_settings.volume);
     lvgl_port_unlock();
   }
+  sound_play(&SND_TAP);
   ESP_LOGI(TAG, "volume %d", s_settings.volume);
 }
 
@@ -696,6 +718,9 @@ void app_main(void) {
     // reaches the face as a pat (M8).
     gesture_t g = gesture_poll(touched, rx, ry, uptime_ms);
     if (s_settings_open) {
+      static bool dragging;
+      if (dragging && !touched) sound_play(&SND_TAP);  // once, when the slider is let go
+      dragging = touched;
       if (touched) set_brightness(ui_brightness_at(rx), uptime_ms);
       else if (uptime_ms - s_settings_used_ms >= SETTINGS_IDLE_MS) settings_open(false, uptime_ms);
       s_touch_used = true;
@@ -725,6 +750,8 @@ void app_main(void) {
     // Runs a 36s script of reactions and controls, to measure the frame rate
     // in each and check saving, without anyone touching the device.
     static uint32_t st_next = 4000, st_n;
+    static int st_brightness = -1;  // put back afterwards
+    if (st_brightness < 0) st_brightness = s_settings.brightness;
     if (uptime_ms >= st_next) {
       st_next += 4000;
       switch (st_n++) {
@@ -732,7 +759,10 @@ void app_main(void) {
         case 1: react_to_shake(uptime_ms); break;
         case 2: change_volume(-1, uptime_ms); break;
         case 3: settings_open(true, uptime_ms); break;
-        case 5: change_volume(+1, uptime_ms); break;  // idle from here: closes itself at 15s
+        case 5:
+          set_brightness(st_brightness, uptime_ms);
+          change_volume(+1, uptime_ms);
+          break;  // idle from here: closes itself at 15s
         default: break;
       }
     }

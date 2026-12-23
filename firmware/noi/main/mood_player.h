@@ -55,8 +55,8 @@ typedef struct {
 void mood_player_init(mood_player_t *mp, uint32_t now_ms);
 
 // A pat: clears sad, drowsy or asleep, and cheers Noi up for 2s (further
-// pats extend it). A shake: dizzy for 2.5s, then one blink.
-void mood_player_pat(mood_player_t *mp, uint32_t now_ms);
+// pats extend it). Returns the background mood it was in. A shake: dizzy for 2.5s, then one blink.
+mood_t mood_player_pat(mood_player_t *mp, uint32_t now_ms);
 void mood_player_shake(mood_player_t *mp, uint32_t now_ms);
 
 face_params_t mood_player_tick(mood_player_t *mp, uint32_t now_ms);
