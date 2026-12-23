@@ -1,44 +1,61 @@
 #include "settings.h"
 
-#include <stdbool.h>
+#include <stddef.h>
+#include <string.h>
 #include "esp_log.h"
+#include "mood_scheduler.h"
 #include "nvs.h"
+#include "theme.h"
 
 static const char *TAG = "noi-settings";
 static settings_t s_saved, s_last;
 static uint32_t s_changed_ms;
 
+static const struct {
+  const char *key;
+  size_t offset;
+  uint8_t max, fallback;
+} FIELDS[] = {
+    {"brightness", offsetof(settings_t, brightness), BRIGHTNESS_MAX, 80},
+    {"volume", offsetof(settings_t, volume), VOLUME_MAX, 7},
+    {"theme", offsetof(settings_t, theme), THEME_COUNT - 1, 0},
+    {"mood", offsetof(settings_t, mood), MOOD_COUNT, 0},
+};
+#define FIELD_COUNT (sizeof(FIELDS) / sizeof(FIELDS[0]))
+
+static void log_settings(const char *what, const settings_t *s) {
+  ESP_LOGI(TAG, "%s brightness=%d volume=%d theme=%d mood=%d", what, s->brightness, s->volume, s->theme, s->mood);
+}
+
 settings_t settings_load(void) {
-  settings_t s = {.brightness = 80, .volume = 7};
+  settings_t s;
   nvs_handle_t h;
-  if (nvs_open("noi", NVS_READONLY, &h) == ESP_OK) {
+  bool open = nvs_open("noi", NVS_READONLY, &h) == ESP_OK;
+  for (size_t i = 0; i < FIELD_COUNT; i++) {
     uint8_t v;
-    if (nvs_get_u8(h, "brightness", &v) == ESP_OK && v <= BRIGHTNESS_MAX) s.brightness = v;
-    if (nvs_get_u8(h, "volume", &v) == ESP_OK && v <= VOLUME_MAX) s.volume = v;
-    nvs_close(h);
+    bool ok = open && nvs_get_u8(h, FIELDS[i].key, &v) == ESP_OK && v <= FIELDS[i].max;
+    ((uint8_t *)&s)[FIELDS[i].offset] = ok ? v : FIELDS[i].fallback;
   }
+  if (open) nvs_close(h);
   s_saved = s_last = s;
-  ESP_LOGI(TAG, "loaded brightness=%d volume=%d", s.brightness, s.volume);
+  log_settings("loaded", &s);
   return s;
 }
 
-static bool same(const settings_t *a, const settings_t *b) {
-  return a->brightness == b->brightness && a->volume == b->volume;
-}
-
 void settings_tick(const settings_t *s, uint32_t now_ms) {
-  if (!same(s, &s_last)) {
+  if (memcmp(s, &s_last, sizeof(*s)) != 0) {
     s_last = *s;
     s_changed_ms = now_ms;
   }
-  if (same(s, &s_saved) || now_ms - s_changed_ms < 1000) return;
+  if (memcmp(s, &s_saved, sizeof(*s)) == 0 || now_ms - s_changed_ms < 1000) return;
 
   s_changed_ms = now_ms;  // on failure, try again in a second
   nvs_handle_t h;
   esp_err_t err = nvs_open("noi", NVS_READWRITE, &h);
   if (err == ESP_OK) {
-    err = nvs_set_u8(h, "brightness", s->brightness);
-    if (err == ESP_OK) err = nvs_set_u8(h, "volume", s->volume);
+    for (size_t i = 0; i < FIELD_COUNT && err == ESP_OK; i++) {
+      err = nvs_set_u8(h, FIELDS[i].key, ((const uint8_t *)s)[FIELDS[i].offset]);
+    }
     if (err == ESP_OK) err = nvs_commit(h);
     nvs_close(h);
   }
@@ -47,5 +64,5 @@ void settings_tick(const settings_t *s, uint32_t now_ms) {
     return;
   }
   s_saved = *s;
-  ESP_LOGI(TAG, "saved brightness=%d volume=%d", s->brightness, s->volume);
+  log_settings("saved", s);
 }

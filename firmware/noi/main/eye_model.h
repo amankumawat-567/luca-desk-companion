@@ -22,26 +22,23 @@
 #include "eye_params.h"
 #include "lvgl.h"
 
-// Noi's own eye colour — the PRD is explicit that Noi uses its own shape,
-// colour and sounds rather than copying Deskimon's.
-#define NOI_EYE_COLOR 0x4FE0C8
-
 // Sheet units -> device pixels. 2.0 reproduces the sheet's composition
 // almost exactly (the eye pair spans 176 of 296px = 59%, the sheet's 55%)
 // while keeping every extreme — a glance's 14px dart with the leading eye
 // grown — inside the 24px edge margin this LCD needs when rotated.
 #define EYE_SCALE 2.0f
 
-// Canvas big enough for any pose: half-width 45px plus a 28px glance
-// across, half-height 58px plus a 16px sad/asleep droop.
-#define EYE_CANVAS_W 144  // along LVGL x = horizontal, as viewed
-#define EYE_CANVAS_H 120  // along LVGL y = vertical, as viewed
+// Canvas big enough for any theme's pose: the widest is Cream mid-glance, the
+// tallest Sky when sad.
+#define EYE_CANVAS_W 160
+#define EYE_CANVAS_H 136
 
 typedef struct {
   lv_obj_t *canvas;
   uint8_t *buf;
   int w, h, stride;
   int cx, cy;   // socket centre, LVGL screen coordinates
+  float scale;  // px per sheet unit
   float side;   // +1 left eye, -1 right eye — mirrors `slant` so sad drops both OUTER corners
   eye_params_t params;
   lv_area_t prev_dirty;  // last frame's drawn box, so it gets cleared
@@ -55,3 +52,7 @@ void eye_create(eye_t *eye, lv_obj_t *parent, int socket_cx, int socket_cy, floa
 void eye_set_params(eye_t *eye, const eye_params_t *p);
 
 void eye_show(eye_t *eye, bool show);
+void eye_set_color(eye_t *eye, uint32_t rgb);
+
+// Moves the eye, and resizes it (EYE_SCALE is full size).
+void eye_place(eye_t *eye, int socket_cx, int socket_cy, float scale);

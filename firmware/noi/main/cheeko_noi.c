@@ -46,11 +46,13 @@
 #include "nvs_flash.h"
 
 #include "eye_model.h"
+#include "gesture.h"
 #include "mood_player.h"
 #include "power_button.h"
 #include "settings.h"
 #include "shake_detector.h"
 #include "sound_synth.h"
+#include "theme.h"
 #include "ui.h"
 #include "zzz.h"
 
@@ -82,6 +84,7 @@ static const char *TAG = "cheeko-noi";
 #define PIN_I2S_BCLK 15
 #define PIN_I2S_LRCK 16
 #define PIN_LCD_RST 17
+#define PIN_CHARGE_DET 37   // low while charging
 #define PIN_VOLUME_DOWN 39  // active low
 #define PIN_VOLUME_UP 40    // active low
 
@@ -101,11 +104,6 @@ static const char *TAG = "cheeko-noi";
 #define LCD_V_RES 240
 #define LCD_SPI_HOST SPI2_HOST
 
-// Noi is two eyes on a dark ground, nothing else. Near-black rather than
-// pure black: Deskimon's AMOLED can switch pixels off, this LCD's backlight
-// glows regardless, so a deliberate dark ink reads better than a "black"
-// that isn't one.
-#define COLOR_BG 0x0a0e14
 
 
 // ---------------------------------------------------------------------------
@@ -158,7 +156,7 @@ static esp_lcd_panel_handle_t s_panel;
 static eye_t s_eye_l, s_eye_r;
 static mood_player_t s_mood;
 
-// A8 alpha masks the eyes are rasterised into (~11.5 KB each).
+// A8 alpha masks the eyes are rasterised into (~21 KB each).
 static uint8_t s_eye_buf_l[EYE_CANVAS_W * EYE_CANVAS_H] __attribute__((aligned(4)));
 static uint8_t s_eye_buf_r[EYE_CANVAS_W * EYE_CANVAS_H] __attribute__((aligned(4)));
 
@@ -248,68 +246,7 @@ static bool accel_poll_shake(uint32_t now_ms) {
   return shaken;
 }
 
-// ---------------------------------------------------------------------------
-// Gesture detection — tells a tap (a pat: Noi's M4) from a swipe (Phase 3's
-// settings page, S1's clock page) instead of treating all contact as a tap,
-// which is all the forked demo did.
-// ---------------------------------------------------------------------------
-typedef enum {
-  GESTURE_NONE = 0,
-  GESTURE_TAP,
-  GESTURE_SWIPE_UP,
-  GESTURE_SWIPE_DOWN,
-  GESTURE_SWIPE_LEFT,
-  GESTURE_SWIPE_RIGHT,
-} gesture_t;
-
-#define SWIPE_THRESHOLD_PX 24
-
-// A finger resting this long without moving is a pat already: waiting for it
-// to lift would miss M4's 100ms. A swipe has moved well past PAT_STILL_PX by
-// then, so it still never counts as a pat (M8).
-#define PAT_HOLD_MS 60
-#define PAT_STILL_PX 8
-
-static bool s_touch_down = false;
-static bool s_touch_used = false;  // this contact has already been reported
-static uint32_t s_press_ms;
-static int s_press_x, s_press_y;
-static int s_last_x, s_last_y;
-
-// Call once per loop iteration with the current raw touch reading. Returns
-// the gesture just recognised, at most one per contact: a pat as soon as it's
-// certain, a swipe on release.
-static gesture_t gesture_poll(bool touched, int x, int y, uint32_t now_ms) {
-  gesture_t g = GESTURE_NONE;
-
-  if (touched && !s_touch_down) {
-    s_press_x = x;
-    s_press_y = y;
-    s_press_ms = now_ms;
-    s_touch_used = false;
-  } else if (touched && !s_touch_used && now_ms - s_press_ms >= PAT_HOLD_MS &&
-             abs(x - s_press_x) < PAT_STILL_PX && abs(y - s_press_y) < PAT_STILL_PX) {
-    s_touch_used = true;
-    g = GESTURE_TAP;
-  } else if (!touched && s_touch_down && !s_touch_used) {
-    int dx = s_last_x - s_press_x;
-    int dy = s_last_y - s_press_y;
-    if (abs(dx) < SWIPE_THRESHOLD_PX && abs(dy) < SWIPE_THRESHOLD_PX) {
-      g = GESTURE_TAP;
-    } else if (abs(dx) >= abs(dy)) {
-      g = dx > 0 ? GESTURE_SWIPE_RIGHT : GESTURE_SWIPE_LEFT;
-    } else {
-      g = dy > 0 ? GESTURE_SWIPE_DOWN : GESTURE_SWIPE_UP;
-    }
-  }
-
-  if (touched) {
-    s_last_x = x;
-    s_last_y = y;
-  }
-  s_touch_down = touched;
-  return g;
-}
+static gesture_t s_gesture;
 
 // ---------------------------------------------------------------------------
 // Speaker (ES8311 over I2S) — same tone synth as firmware/hardware_test.
@@ -488,7 +425,8 @@ static void display_init(void) {
                                    .init_cmds_size = sizeof(JD9853_PANEL_INIT) / sizeof(JD9853_PANEL_INIT[0])};
   esp_lcd_panel_dev_config_t panel_cfg = {
       .reset_gpio_num = PIN_LCD_RST,
-      .rgb_endian = LCD_RGB_ENDIAN_BGR,
+      // The board notes say BGR, but on this unit that swaps red and blue.
+      .rgb_endian = LCD_RGB_ENDIAN_RGB,
       .bits_per_pixel = 16,
       .vendor_config = &vendor};
   ESP_ERROR_CHECK(esp_lcd_new_panel_jd9853(s_io, &panel_cfg, &s_panel));
@@ -544,15 +482,19 @@ static void react_to_shake(uint32_t now_ms) {
 
 
 // ---------------------------------------------------------------------------
-// Settings page and volume
+// Settings pages and volume
 // ---------------------------------------------------------------------------
 #define SETTINGS_IDLE_MS 15000
 #define VOLUME_SHOW_MS 1500
 
-static bool s_settings_open;
-static uint32_t s_settings_used_ms;  // last touch or button while open
+static set_page_t s_set_page = SET_NONE;  // SET_NONE: settings are closed
+static uint32_t s_settings_used_ms;       // last touch or button while open
 static bool s_volume_shown;
 static uint32_t s_volume_shown_ms;
+
+static bool settings_are_open(void) { return s_set_page != SET_NONE; }
+
+static bool charging(void) { return gpio_get_level(PIN_CHARGE_DET) == 0; }
 
 static void draw_face(const face_params_t *f, uint32_t now_ms) {
   eye_set_params(&s_eye_l, &f->l);
@@ -560,19 +502,48 @@ static void draw_face(const face_params_t *f, uint32_t now_ms) {
   zzz_update(now_ms, f->zzz);
 }
 
-static void settings_open(bool open, uint32_t now_ms) {
-  s_settings_open = open;
+// LVGL lock held.
+static void apply_theme(void) {
+  const theme_t *t = &THEMES[s_settings.theme];
+  mood_player_set_shape(t->w, t->h, t->n);
+  eye_set_color(&s_eye_l, t->eye);
+  eye_set_color(&s_eye_r, t->eye);
+  zzz_set_color(t->eye);
+}
+
+static void apply_mood(uint32_t now_ms) {
+  if (s_settings.mood == 0) mood_player_auto(&s_mood, now_ms);
+  else mood_player_choose(&s_mood, (mood_t)(s_settings.mood - 1), now_ms);
+}
+
+// Shows a settings page, or closes settings with SET_NONE.
+static void settings_go(set_page_t page, uint32_t now_ms) {
+  s_set_page = page;
   s_settings_used_ms = now_ms;
-  s_touch_used = true;  // a finger already down belongs to the screen it landed on
+  gesture_consume(&s_gesture);  // a finger already down belongs to the screen it landed on
   if (lvgl_port_lock(0)) {
-    draw_face(&s_mood.current, now_ms);
-    if (open) zzz_update(now_ms, 0);
-    eye_show(&s_eye_l, !open);
-    eye_show(&s_eye_r, !open);
-    ui_settings_show(open, s_settings.brightness);
+    bool eyes = page == SET_NONE || page == SET_THEME;
+    float k = page == SET_THEME ? 0.9f : 1.0f;  // the theme page's eyes sit smaller and higher
+    int u = (int)(EYE_SOCKET_U * k + 0.5f), cy = page == SET_THEME ? 98 : FACE_CY;
+    face_params_t idle = mood_player_idle(&s_mood, now_ms);
+    draw_face(page == SET_NONE ? &s_mood.current : &idle, now_ms);
+    if (page != SET_NONE) zzz_update(now_ms, 0);
+    eye_place(&s_eye_l, FACE_CX - u, cy, EYE_SCALE * k);
+    eye_place(&s_eye_r, FACE_CX + u, cy, EYE_SCALE * k);
+    eye_show(&s_eye_l, eyes);
+    eye_show(&s_eye_r, eyes);
+    ui_settings_show(page, &s_settings, charging());
     lvgl_port_unlock();
   }
-  ESP_LOGI(TAG, "settings %s", open ? "open" : "closed");
+  ESP_LOGI(TAG, "settings page %d", page);
+}
+
+static void settings_refresh(void) {
+  if (lvgl_port_lock(0)) {
+    apply_theme();
+    ui_settings_show(s_set_page, &s_settings, charging());
+    lvgl_port_unlock();
+  }
 }
 
 static void set_brightness(int brightness, uint32_t now_ms) {
@@ -581,9 +552,52 @@ static void set_brightness(int brightness, uint32_t now_ms) {
   s_settings.brightness = (uint8_t)brightness;
   backlight_set(brightness);
   if (lvgl_port_lock(0)) {
-    ui_settings_set_brightness(brightness);
+    ui_brightness_set(brightness);
     lvgl_port_unlock();
   }
+}
+
+// One frame of an open settings page.
+static void settings_touch(bool touched, int x, gesture_type_t g, uint32_t now_ms) {
+  static bool dragging, was_charging;
+  if (touched) s_settings_used_ms = now_ms;
+
+  // Only a touch that lands on the slider moves it, so swipes still work.
+  if (s_set_page == SET_BRIGHTNESS && touched && s_gesture.press_ms == now_ms && ui_on_slider(s_gesture.press_y)) {
+    dragging = true;
+    gesture_consume(&s_gesture);
+    g = GESTURE_NONE;
+  }
+  if (dragging && touched && s_set_page == SET_BRIGHTNESS) {
+    set_brightness(ui_brightness_at(x), now_ms);
+  } else if (dragging) {
+    dragging = false;
+    sound_play(&SND_TAP);
+  }
+
+  if (g == GESTURE_SWIPE_UP && s_set_page < SET_COUNT - 1) {
+    settings_go(s_set_page + 1, now_ms);
+  } else if (g == GESTURE_SWIPE_DOWN && s_set_page > 0) {
+    settings_go(s_set_page - 1, now_ms);
+  } else if (s_set_page == SET_THEME && (g == GESTURE_SWIPE_LEFT || g == GESTURE_SWIPE_RIGHT)) {
+    s_settings.theme = (s_settings.theme + (g == GESTURE_SWIPE_LEFT ? 1 : THEME_COUNT - 1)) % THEME_COUNT;
+    settings_refresh();
+    sound_play(&SND_TAP);
+  } else if (s_set_page == SET_MOOD && g == GESTURE_TAP) {
+    int mood = ui_mood_at(s_gesture.press_x, s_gesture.press_y);
+    if (mood >= 0) {
+      s_settings.mood = (uint8_t)mood;
+      apply_mood(now_ms);
+      settings_refresh();
+      sound_play(&SND_TAP);
+    }
+  }
+
+  if (charging() != was_charging) {
+    was_charging = !was_charging;
+    settings_refresh();
+  }
+  if (!touched && now_ms - s_settings_used_ms >= SETTINGS_IDLE_MS) settings_go(SET_NONE, now_ms);
 }
 
 static void change_volume(int step, uint32_t now_ms) {
@@ -593,7 +607,7 @@ static void change_volume(int step, uint32_t now_ms) {
   s_volume_shown_ms = now_ms;
   s_settings_used_ms = now_ms;
   if (lvgl_port_lock(0)) {
-    ui_volume_show(s_settings.volume);
+    ui_volume_show(s_settings.volume, &s_settings);
     lvgl_port_unlock();
   }
   sound_play(&SND_TAP);
@@ -606,6 +620,9 @@ static void buttons_init(void) {
   gpio_config(&vol);
   gpio_config_t pwr = {.pin_bit_mask = (1ULL << PIN_POWER_KEY), .mode = GPIO_MODE_INPUT};
   gpio_config(&pwr);
+  gpio_config_t chg = {.pin_bit_mask = (1ULL << PIN_CHARGE_DET), .mode = GPIO_MODE_INPUT,
+                       .pull_up_en = GPIO_PULLUP_ENABLE};
+  gpio_config(&chg);
 }
 
 // Polled once a frame, which is also all the debouncing these need.
@@ -618,7 +635,7 @@ static void buttons_poll(bool touched, uint32_t now_ms) {
   if (touched) touched_ms = now_ms;
   bool near_touch = touched_ms && now_ms - touched_ms < 300;
   if (power_button_poll(&power, gpio_get_level(PIN_POWER_KEY) == 1, now_ms) && !near_touch) {
-    settings_open(!s_settings_open, now_ms);
+    settings_go(settings_are_open() ? SET_NONE : SET_BRIGHTNESS, now_ms);
   }
   bool up = gpio_get_level(PIN_VOLUME_UP) == 0, down = gpio_get_level(PIN_VOLUME_DOWN) == 0;
   if (up && !was_up) change_volume(+1, now_ms);
@@ -689,7 +706,9 @@ void app_main(void) {
     lv_timer_set_period(lv_display_get_refr_timer(disp), 10);
     lv_display_add_event_cb(disp, on_render_ready, LV_EVENT_RENDER_READY, NULL);
     face_create();
+    apply_theme();
     mood_player_init(&s_mood, boot_ms);
+    apply_mood(boot_ms);
     face_params_t f = mood_player_tick(&s_mood, boot_ms);
     draw_face(&f, boot_ms);
     lvgl_port_unlock();
@@ -714,19 +733,14 @@ void app_main(void) {
     bool touched = touch_read(&rx, &ry);
     buttons_poll(touched, uptime_ms);
 
-    // The settings page takes every touch as a drag of its slider, so none
-    // reaches the face as a pat (M8).
-    gesture_t g = gesture_poll(touched, rx, ry, uptime_ms);
-    if (s_settings_open) {
-      static bool dragging;
-      if (dragging && !touched) sound_play(&SND_TAP);  // once, when the slider is let go
-      dragging = touched;
-      if (touched) set_brightness(ui_brightness_at(rx), uptime_ms);
-      else if (uptime_ms - s_settings_used_ms >= SETTINGS_IDLE_MS) settings_open(false, uptime_ms);
-      s_touch_used = true;
-      g = GESTURE_NONE;
+    gesture_type_t g = gesture_poll(&s_gesture, touched, rx, ry, uptime_ms);
+    if (settings_are_open()) {
+      settings_touch(touched, rx, g, uptime_ms);
+      g = GESTURE_NONE;  // none of it reaches the face
     }
     switch (g) {
+      case GESTURE_PRESS: mood_player_press(&s_mood, uptime_ms); break;
+      case GESTURE_PRESS_CANCEL: mood_player_press_cancel(&s_mood); break;
       case GESTURE_TAP:
         react_to_pat(uptime_ms);
         break;
@@ -737,7 +751,7 @@ void app_main(void) {
       default: break;
     }
     // Always drained, but a page outranks dizzy.
-    if (s_accel_ready && accel_poll_shake(uptime_ms) && !s_settings_open) react_to_shake(uptime_ms);
+    if (s_accel_ready && accel_poll_shake(uptime_ms) && !settings_are_open()) react_to_shake(uptime_ms);
 
     if (s_volume_shown && uptime_ms - s_volume_shown_ms >= VOLUME_SHOW_MS && lvgl_port_lock(0)) {
       ui_volume_hide();
@@ -747,7 +761,7 @@ void app_main(void) {
     settings_tick(&s_settings, uptime_ms);
 
 #ifdef NOI_SELFTEST
-    // Runs a 36s script of reactions and controls, to measure the frame rate
+    // Runs a 45s script of reactions and controls, to measure the frame rate
     // in each and check saving, without anyone touching the device.
     static uint32_t st_next = 4000, st_n;
     static int st_brightness = -1;  // put back afterwards
@@ -758,19 +772,24 @@ void app_main(void) {
         case 0: react_to_pat(uptime_ms); break;
         case 1: react_to_shake(uptime_ms); break;
         case 2: change_volume(-1, uptime_ms); break;
-        case 3: settings_open(true, uptime_ms); break;
+        case 3: settings_go(SET_BRIGHTNESS, uptime_ms); break;
         case 5:
+          settings_go(SET_THEME, uptime_ms);
+          break;
+        case 6:
           set_brightness(st_brightness, uptime_ms);
           change_volume(+1, uptime_ms);
+          settings_go(SET_MOOD, uptime_ms);  // left alone from here: closes itself after 15s
           break;  // idle from here: closes itself at 15s
         default: break;
       }
     }
-    if (st_n == 5 && s_settings_open) set_brightness((int)(uptime_ms / 20 % 100), uptime_ms);
+    if (st_n == 5 && s_set_page == SET_BRIGHTNESS) set_brightness((int)(uptime_ms / 20 % 100), uptime_ms);
 #endif
 
     face_params_t f = mood_player_tick(&s_mood, uptime_ms);
-    if (!s_settings_open && lvgl_port_lock(0)) {
+    if (s_set_page == SET_THEME) f = mood_player_idle(&s_mood, uptime_ms);
+    if ((!settings_are_open() || s_set_page == SET_THEME) && lvgl_port_lock(0)) {
       draw_face(&f, uptime_ms);
       lvgl_port_unlock();
     }
@@ -787,7 +806,7 @@ void app_main(void) {
       uint32_t rendered = s_rendered;
       ESP_LOGI(TAG, "fps=%.1f loop=%.1f work=%.1fms layer=%d mood=%d page=%d motion=%.0fmg",
                (rendered - last_rendered) * 1000000.0f / (float)period_acc_us, frames * 1000000.0f / (float)period_acc_us,
-               work_acc_us / 1000.0f / frames, s_mood.shown_layer, s_mood.playing, s_settings_open, s_shake.peak_mg);
+               work_acc_us / 1000.0f / frames, s_mood.shown_layer, s_mood.playing, s_set_page, s_shake.peak_mg);
       last_rendered = rendered;
       s_shake.peak_mg = 0;
       frames = 0;

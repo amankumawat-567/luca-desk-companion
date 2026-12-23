@@ -10,6 +10,23 @@
 // 2-6s, glance every 4-12s held 0.5-1.5s), the timing is randomised here
 // and the sheet's SHAPE is kept.
 
+// The eye at rest, which the theme decides.
+static float s_w = 36, s_h = 44, s_n = 4;
+
+void mood_player_set_shape(float w, float h, float n) {
+  s_w = w;
+  s_h = h;
+  s_n = n;
+}
+
+static eye_params_t rest(void) {
+  eye_params_t e = eye_params_neutral();
+  e.w = s_w;
+  e.h = s_h;
+  e.n = s_n;
+  return e;
+}
+
 static face_params_t both(eye_params_t e) {
   face_params_t f;
   f.l = e;
@@ -22,8 +39,9 @@ static face_params_t both(eye_params_t e) {
 // drifting up beside them (zzz_draw.h).
 static face_params_t eval_asleep(uint32_t t) {
   float br = anim_wave((float)t, 3800.0f);
-  eye_params_t e = eye_params_neutral();
+  eye_params_t e = rest();
   e.h = 7.0f;
+  e.n = 4.0f;
   e.w = 36.0f + 2.0f * br;
   e.gy = 13.0f + 3.0f * br;
   face_params_t f = both(e);
@@ -36,7 +54,7 @@ static face_params_t eval_drowsy(uint32_t t, uint32_t u_ms) {
   float u = (float)u_ms;
   float lid = 0.45f * anim_go(u, 300, 800) + 0.4f * anim_go(u, 1500, 2100) -
               0.5f * anim_go(u, 2400, 2650) + 0.5f * anim_go(u, 3500, 4600);
-  eye_params_t e = eye_params_neutral();
+  eye_params_t e = rest();
   e.lid = lid;
   e.gy = 8.0f * lid;
   face_params_t f = both(e);
@@ -53,12 +71,13 @@ static face_params_t eval_happy(uint32_t u_ms) {
   float hp = anim_go(u, 420, 540);
   float sq = anim_hold(u, 280, 380, 420, 520);
   float bob = hp * -5.0f * fabsf(anim_wave(u - 540.0f, 760.0f)) * (1.0f - anim_go(u, 1700, 2500));
-  eye_params_t e = eye_params_neutral();
+  eye_params_t e = rest();
   e.gy = 5.0f * sq + bob;
-  e.w = 36.0f + 6.0f * sq + 2.0f * hp;
-  e.h = 44.0f - 18.0f * sq - 4.0f * hp;
+  // The arcs are the same size in every theme.
+  e.w = s_w + 6.0f * sq + (38.0f - s_w) * hp;
+  e.h = s_h - 18.0f * sq + (40.0f - s_h) * hp;
   e.cheek = hp;
-  e.n = 4.0f - 1.8f * hp;
+  e.n = s_n + (2.2f - s_n) * hp;
   return both(e);
 }
 
@@ -73,9 +92,9 @@ static face_params_t eval_dizzy(uint32_t u_ms, uint32_t spin_ms) {
   float u = (float)u_ms, end = (float)spin_ms;
   float dz = anim_hold(u, 700, 860, end, end + 150.0f);
   float wob = 4.0f * dz;
-  eye_params_t e = eye_params_neutral();
+  eye_params_t e = rest();
   e.gx = 7.0f * anim_hold(u, 200, 260, 650, 750) * anim_wave(u, 110.0f);
-  e.h = 44.0f * (1.0f - 0.9f * anim_blink(u, end + DIZZY_BLINK_MS));
+  e.h = s_h * (1.0f - 0.9f * anim_blink(u, end + DIZZY_BLINK_MS));
   e.spiral = dz;
   e.spin = fmodf(u, 850.0f) / 850.0f * 2.0f * 3.14159265f;
   face_params_t f = both(e);
@@ -93,10 +112,10 @@ static face_params_t eval_sad(uint32_t u_ms) {
   float sd = anim_go(u, 500, 900);
   float heavy = 0.0f;
   if (u > 2500.0f) heavy = anim_hold(fmodf(u - 2500.0f, 5000.0f), 0, 250, 350, 700);
-  eye_params_t e = eye_params_neutral();
+  eye_params_t e = rest();
   e.gx = sd * 3.0f * anim_wave(u, 2800.0f);
   e.gy = sd * (6.0f + 2.0f * anim_wave(u, 1900.0f));
-  e.h = 44.0f * (1.0f - 0.8f * heavy);
+  e.h = s_h * (1.0f - 0.8f * heavy);
   e.lid = 0.34f * sd;
   e.slant = 0.55f * sd * (1.0f - heavy);
   return both(e);
@@ -132,11 +151,11 @@ static face_params_t eval_idle(mood_player_t *mp, uint32_t t_ms) {
     mp->blink_double = (rand() % 100) < 30;  // PRD: "sometimes double"
   }
 
-  eye_params_t e = eye_params_neutral();
+  eye_params_t e = rest();
   e.gx = 5.0f * anim_wave(t, 6100.0f) + 3.0f * anim_wave(t, 3700.0f);  // stays within 8px
   e.gy = 3.0f * anim_wave(t, 4700.0f);
-  e.h = (44.0f + anim_wave(t, 2600.0f)) * (1.0f - 0.9f * b);
-  e.w = 36.0f + 5.0f * b;
+  e.h = (s_h + anim_wave(t, 2600.0f)) * (1.0f - 0.9f * b);
+  e.w = s_w + 5.0f * b;
   face_params_t f = both(e);
 
   // Glance: both eyes dart sideways; the leading eye grows, the other shrinks.
@@ -145,8 +164,8 @@ static face_params_t eval_idle(mood_player_t *mp, uint32_t t_ms) {
     float hold_end = (float)mp->glance_hold_ms;
     float g = mp->glance_dir * anim_hold(ug, 0, 120, hold_end, hold_end + 140.0f);
     float m = fabsf(g);
-    f.l.gx += 14.0f * g;
-    f.r.gx += 14.0f * g;
+    // The wander gives way to the dart, so the two never add up past the edge.
+    f.l.gx = f.r.gx = e.gx * (1.0f - m) + 14.0f * g;
     f.l.w += (g < 0) ? 5.0f * m : -10.0f * m;
     f.l.h += (g < 0) ? 6.0f * m : -13.0f * m;
     f.r.w += (g > 0) ? 5.0f * m : -10.0f * m;
@@ -213,21 +232,38 @@ void mood_player_init(mood_player_t *mp, uint32_t now_ms) {
   idle_reset_timers(mp, now_ms);
 }
 
+static void start_happy(mood_player_t *mp, uint32_t now_ms) {
+  mp->happy = true;
+  mp->happy_t0_ms = now_ms - HAPPY_LEAD_MS;
+}
+
+void mood_player_press(mood_player_t *mp, uint32_t now_ms) {
+  if (mp->dizzy || mp->happy) return;
+  start_happy(mp, now_ms);
+  mp->happy_until_ms = now_ms + 1000;
+  mp->pressing = true;
+}
+
+void mood_player_press_cancel(mood_player_t *mp) {
+  if (mp->pressing) mp->happy = false;
+  mp->pressing = false;
+}
+
 mood_t mood_player_pat(mood_player_t *mp, uint32_t now_ms) {
   const mood_t was = mp->playing;
   mp->last_touched_ms = now_ms;
-  if (mp->playing == MOOD_SAD || mp->playing == MOOD_DROWSY || mp->playing == MOOD_ASLEEP) {
+  if (!mp->chosen && (mp->playing == MOOD_SAD || mp->playing == MOOD_DROWSY || mp->playing == MOOD_ASLEEP)) {
     set_background(mp, MOOD_IDLE, now_ms);
   }
   if (mp->dizzy) return was;  // dizzy outranks happy
 
   if (!mp->happy) {
-    mp->happy = true;
-    mp->happy_t0_ms = now_ms - HAPPY_LEAD_MS;
-  } else if (now_ms - mp->happy_t0_ms >= HAPPY_POP_MS) {
+    start_happy(mp, now_ms);
+  } else if (!mp->pressing && now_ms - mp->happy_t0_ms >= HAPPY_POP_MS) {
     mp->happy_t0_ms = now_ms - HAPPY_POP_MS;  // already arcs: bounce again
     start_blend(mp, now_ms, 100);
   }
+  mp->pressing = false;
   mp->happy_until_ms = now_ms + 2000;
   return was;
 }
@@ -235,8 +271,8 @@ mood_t mood_player_pat(mood_player_t *mp, uint32_t now_ms) {
 void mood_player_shake(mood_player_t *mp, uint32_t now_ms) {
   mp->last_touched_ms = now_ms;
   // Nobody sleeps through a shake. Sad is left alone: only a pat consoles it.
-  if (mp->playing == MOOD_DROWSY || mp->playing == MOOD_ASLEEP) set_background(mp, MOOD_IDLE, now_ms);
-  mp->happy = false;
+  if (!mp->chosen && (mp->playing == MOOD_DROWSY || mp->playing == MOOD_ASLEEP)) set_background(mp, MOOD_IDLE, now_ms);
+  mp->happy = mp->pressing = false;
 
   uint32_t u = now_ms - mp->dizzy_t0_ms;
   if (mp->dizzy && u < mp->dizzy_spin_ms) {
@@ -256,11 +292,41 @@ void mood_player_shake(mood_player_t *mp, uint32_t now_ms) {
 // Background mood: left alone for 10 minutes Noi falls asleep and stays that
 // way until touched or shaken; otherwise the random scheduler decides.
 static void background_tick(mood_player_t *mp, uint32_t now_ms) {
+  if (mp->chosen) return;  // holds until Auto is picked (S7)
   if (now_ms - mp->last_touched_ms >= SLEEP_AFTER_MS) {
     if (mp->playing != MOOD_ASLEEP) set_background(mp, MOOD_ASLEEP, now_ms);
   } else if (mood_scheduler_tick(&mp->scheduler, now_ms)) {
     mp->playing = mp->scheduler.mood;
     mp->mood_t0_ms = now_ms;
+  }
+}
+
+void mood_player_choose(mood_player_t *mp, mood_t mood, uint32_t now_ms) {
+  mp->chosen = true;
+  mp->last_touched_ms = now_ms;
+  if (mood != mp->playing) set_background(mp, mood, now_ms);
+}
+
+void mood_player_auto(mood_player_t *mp, uint32_t now_ms) {
+  if (mp->chosen) set_background(mp, MOOD_IDLE, now_ms);
+  mp->chosen = false;
+  mp->last_touched_ms = now_ms;
+}
+
+face_params_t mood_player_idle(mood_player_t *mp, uint32_t now_ms) { return eval_idle(mp, now_ms); }
+
+face_params_t mood_still(mood_t mood) {
+  switch (mood) {
+    case MOOD_HAPPY: return eval_happy(5000);
+    case MOOD_SAD: return eval_sad(1000);
+    case MOOD_ASLEEP: return eval_asleep(0);
+    case MOOD_DROWSY: {
+      eye_params_t e = rest();
+      e.lid = 0.5f;
+      e.gy = 5.0f;
+      return both(e);
+    }
+    default: return both(rest());
   }
 }
 

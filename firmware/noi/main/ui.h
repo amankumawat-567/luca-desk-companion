@@ -1,16 +1,32 @@
-// Noi — everything on screen that isn't the eyes: the settings page and the
-// brief volume readout. Call with the LVGL lock held.
+// Noi — everything on screen that isn't the eyes: the settings pages and the
+// brief volume readout. Positions are the PRD's playable design's. Call with
+// the LVGL lock held.
 #pragma once
 
 #include <stdbool.h>
 #include "lvgl.h"
+#include "settings.h"
+
+typedef enum {
+  SET_NONE = -1,
+  SET_BRIGHTNESS = 0,
+  SET_MOOD,
+  SET_THEME,
+  SET_COUNT,
+} set_page_t;
 
 void ui_create(lv_obj_t *screen);
-void ui_settings_show(bool show, int brightness);
-void ui_settings_set_brightness(int brightness);
 
-// Turns a touch's x on the settings page into a brightness.
+// Shows one settings page, or none, filled in from the settings.
+void ui_settings_show(set_page_t page, const settings_t *s, bool charging);
+
+// Just the slider and its number, cheap enough for every frame of a drag.
+void ui_brightness_set(int brightness);
+
+// Where touches land.
+bool ui_on_slider(int y);
 int ui_brightness_at(int x);
+int ui_mood_at(int x, int y);  // a settings_t mood, or -1
 
-void ui_volume_show(int volume);
+void ui_volume_show(int volume, const settings_t *s);
 void ui_volume_hide(void);

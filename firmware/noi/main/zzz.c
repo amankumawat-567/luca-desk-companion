@@ -15,7 +15,6 @@ void zzz_create(lv_obj_t *screen, int face_cx, int face_cy) {
   lv_draw_buf_t *db = lv_canvas_get_draw_buf(s_canvas);
   if (db && db->header.stride) s_mask.stride = (int)db->header.stride;
   lv_obj_set_pos(s_canvas, face_cx + ZZZ_X, face_cy + ZZZ_Y);
-  lv_obj_set_style_image_recolor(s_canvas, lv_color_hex(NOI_EYE_COLOR), 0);
   lv_obj_set_style_image_recolor_opa(s_canvas, LV_OPA_COVER, 0);
   lv_obj_add_flag(s_canvas, LV_OBJ_FLAG_HIDDEN);
 }
@@ -30,3 +29,5 @@ void zzz_update(uint32_t t_ms, float amount) {
   if (hidden) lv_obj_clear_flag(s_canvas, LV_OBJ_FLAG_HIDDEN);
   lv_obj_invalidate(s_canvas);
 }
+
+void zzz_set_color(uint32_t rgb) { lv_obj_set_style_image_recolor(s_canvas, lv_color_hex(rgb), 0); }

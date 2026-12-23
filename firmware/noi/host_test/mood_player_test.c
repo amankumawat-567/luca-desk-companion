@@ -84,6 +84,8 @@ int main(void) {
     if ((t / 120000) % 2 == 0) {
       int r = rand() % 3000;
       if (r < 2) mood_player_pat(&mp, t);
+      else if (r == 4) mood_player_press(&mp, t);
+      else if (r == 5) mood_player_press_cancel(&mp);
       else if (r == 2) mood_player_shake(&mp, t);
       else if (r == 3) {
         mood_t m = (mood_t)(rand() % MOOD_COUNT);

@@ -27,8 +27,10 @@ typedef struct {
   mood_t playing;  // background mood
   uint32_t mood_t0_ms;
   uint32_t last_touched_ms;  // last pat or shake
+  bool chosen;               // picked by hand: held, instead of random
 
   bool happy, dizzy;  // which reactions are active
+  bool pressing;      // happy was only started by a press
   uint32_t happy_t0_ms, happy_until_ms;
   uint32_t dizzy_t0_ms, dizzy_spin_ms;  // spin_ms: when the spirals start to shrink
 
@@ -56,7 +58,25 @@ void mood_player_init(mood_player_t *mp, uint32_t now_ms);
 
 // A pat: clears sad, drowsy or asleep, and cheers Noi up for 2s (further
 // pats extend it). Returns the background mood it was in. A shake: dizzy for 2.5s, then one blink.
+//
+// A press is a finger that will probably turn out to be a pat: the face starts
+// to squash at once, and mood_player_pat() carries on from there. If it was a
+// swipe after all, cancelling eases it back.
+void mood_player_press(mood_player_t *mp, uint32_t now_ms);
+void mood_player_press_cancel(mood_player_t *mp);
 mood_t mood_player_pat(mood_player_t *mp, uint32_t now_ms);
 void mood_player_shake(mood_player_t *mp, uint32_t now_ms);
+
+// Holds one background mood until mood_player_auto(). Pats and shakes still
+// play on top (S7).
+void mood_player_choose(mood_player_t *mp, mood_t mood, uint32_t now_ms);
+void mood_player_auto(mood_player_t *mp, uint32_t now_ms);
+
+// The eye at rest, from the theme.
+void mood_player_set_shape(float w, float h, float n);
+
+// Just the idle animation, whatever the mood; and a mood as a still picture.
+face_params_t mood_player_idle(mood_player_t *mp, uint32_t now_ms);
+face_params_t mood_still(mood_t mood);
 
 face_params_t mood_player_tick(mood_player_t *mp, uint32_t now_ms);
