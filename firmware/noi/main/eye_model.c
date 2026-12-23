@@ -38,21 +38,65 @@ static void col_fill(uint8_t *buf, int stride, int h, int col, float y0, float y
 // Scanned by column: for each x across the eye, the lid line and the cheek
 // curve are both functions of x, so every column is one unbroken vertical
 // span — which keeps the whole shape, lids and all, to a single pass.
+// Dizzy: an Archimedean spiral of 2.5 turns, stamped as overlapping round
+// dabs. A 3px step under an 8px stroke scallops the edge by only 0.2px.
+#define SPIRAL_R 18.0f                     // outer radius, sheet units
+#define SPIRAL_SWEEP (5.0f * 3.14159265f)  // 2.5 turns
+#define SPIRAL_STROKE_R (2.0f * EYE_SCALE)
+
+static void stamp_dab(eye_t *eye, float px, float py) {
+  const float outer = SPIRAL_STROKE_R + 0.5f, inner = SPIRAL_STROKE_R - 0.5f;
+  int x0 = (int)(px - outer), x1 = (int)(px + outer) + 1;
+  int y0 = (int)(py - outer), y1 = (int)(py + outer) + 1;
+  if (x0 < 0) x0 = 0;
+  if (y0 < 0) y0 = 0;
+  if (x1 > eye->w - 1) x1 = eye->w - 1;
+  if (y1 > eye->h - 1) y1 = eye->h - 1;
+  for (int y = y0; y <= y1; y++) {
+    uint8_t *line = eye->buf + (size_t)y * eye->stride;
+    float dy = (float)y + 0.5f - py;
+    for (int x = x0; x <= x1; x++) {
+      if (line[x] == 255) continue;
+      float dx = (float)x + 0.5f - px;
+      float d2 = dx * dx + dy * dy;
+      if (d2 >= outer * outer) continue;
+      uint8_t a = d2 <= inner * inner ? 255 : (uint8_t)((outer - sqrtf(d2)) * 255.0f);
+      if (a > line[x]) line[x] = a;
+    }
+  }
+}
+
+static void spiral_render(eye_t *eye, float cx, float cy) {
+  const eye_params_t *p = &eye->params;
+  const float grow = SPIRAL_R * p->spiral * EYE_SCALE / SPIRAL_SWEEP;  // px of radius per radian
+  for (float a = 0.0f; a < SPIRAL_SWEEP;) {
+    float r = EYE_SCALE + a * grow;
+    stamp_dab(eye, cx + eye->side * r * cosf(a + p->spin), cy + r * sinf(a + p->spin));
+    a += 3.0f / (r > 6.0f ? r : 6.0f);
+  }
+}
+
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
 static void eye_render(eye_t *eye) {
   const eye_params_t *p = &eye->params;
   memset(eye->buf, 0, (size_t)eye->stride * eye->h);
 
-  const float A = p->w * 0.5f * EYE_SCALE;  // half width, device px
-  const float B = p->h * 0.5f * EYE_SCALE;  // half height, device px
+  // The eye flattens as the spiral grows and swaps over halfway, as in the sheet.
+  const bool spiral = p->spiral > 0.5f;
+  const float spiral_half = (1.0f + SPIRAL_R * p->spiral) * EYE_SCALE + SPIRAL_STROKE_R + 1.0f;
+  // Half width and height of what's drawn, device px.
+  const float A = spiral ? spiral_half : p->w * 0.5f * EYE_SCALE;
+  const float B = spiral ? spiral_half : p->h * 0.5f * EYE_SCALE * (1.0f - p->spiral);
   const float gx = p->gx * EYE_SCALE;
   const float gy = p->gy * EYE_SCALE;
   const float half_w = eye->w * 0.5f;
   const float half_h = eye->h * 0.5f;
   const bool drawn = (A >= 0.5f && B >= 0.25f);
 
-  if (drawn) {
+  if (spiral) {
+    spiral_render(eye, half_w + gx, half_h + gy);
+  } else if (drawn) {
     const float inv_n = 1.0f / p->n;
 
     for (int col = 0; col < eye->w; col++) {

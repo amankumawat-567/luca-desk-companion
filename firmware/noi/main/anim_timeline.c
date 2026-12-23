@@ -41,6 +41,9 @@ static eye_params_t eye_lerp(eye_params_t a, eye_params_t b, float t) {
   o.slant = lerpf(a.slant, b.slant, t);
   o.cheek = lerpf(a.cheek, b.cheek, t);
   o.n = lerpf(a.n, b.n, t);
+  o.spiral = lerpf(a.spiral, b.spiral, t);
+  // Rotation isn't blended: a spiral keeps the angle of whichever pose has one.
+  o.spin = b.spiral > 0.0f ? b.spin : a.spin;
   return o;
 }
 

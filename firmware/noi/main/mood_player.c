@@ -44,6 +44,8 @@ static face_params_t eval_drowsy(uint32_t t, uint32_t u_ms) {
 
 // Happy: squash, pop into arcs (the lower lid curves up and the shape goes
 // rounder), bounce a couple of times, settle.
+#define HAPPY_LEAD_MS 280  // the sheet's lead-in, skipped so a pat shows at once
+#define HAPPY_POP_MS 540   // arcs fully formed, bouncing starts
 static face_params_t eval_happy(uint32_t u_ms) {
   float u = (float)u_ms;
   float hp = anim_go(u, 420, 540);
@@ -56,6 +58,30 @@ static face_params_t eval_happy(uint32_t u_ms) {
   e.cheek = hp;
   e.n = 4.0f - 1.8f * hp;
   return both(e);
+}
+
+// Dizzy: the eyes rattle, curl into spirals that wobble around each other,
+// then shrink back and blink once. `spin_ms` is when the shrinking starts;
+// another shake pushes it later.
+#define DIZZY_LEAD_MS 200     // the sheet's lead-in, skipped so a shake shows at once
+#define DIZZY_SPIN_MS 2700    // lead-in + 2.5s
+#define DIZZY_BLINK_MS 250    // after spin_ms: spirals gone, blink
+#define DIZZY_END_MS (DIZZY_BLINK_MS + 280)
+static face_params_t eval_dizzy(uint32_t u_ms, uint32_t spin_ms) {
+  float u = (float)u_ms, end = (float)spin_ms;
+  float dz = anim_hold(u, 700, 860, end, end + 150.0f);
+  float wob = 4.0f * dz;
+  eye_params_t e = eye_params_neutral();
+  e.gx = 7.0f * anim_hold(u, 200, 260, 650, 750) * anim_wave(u, 110.0f);
+  e.h = 44.0f * (1.0f - 0.9f * anim_blink(u, end + DIZZY_BLINK_MS));
+  e.spiral = dz;
+  e.spin = fmodf(u, 850.0f) / 850.0f * 2.0f * 3.14159265f;
+  face_params_t f = both(e);
+  f.l.gx += wob * anim_wave(u, 1000.0f);
+  f.l.gy += wob * anim_wave(u + 250.0f, 1000.0f);
+  f.r.gx += wob * anim_wave(u + 500.0f, 1000.0f);
+  f.r.gy += wob * anim_wave(u + 750.0f, 1000.0f);
+  return f;
 }
 
 // Sad: outer corners slope, eyes sink and sway slowly, with a heavy blink
@@ -155,37 +181,125 @@ static uint32_t blend_ms_for(mood_t from, mood_t to) {
   }
 }
 
-void mood_player_init(mood_player_t *mp, uint32_t now_ms) {
-  mood_scheduler_init(&mp->scheduler, now_ms);
-  mp->playing = MOOD_IDLE;
+// Leaving a reaction uses its own way-out time; entering one is quick, since
+// a touch or shake has to change the face within 100ms (M4).
+static uint32_t layer_blend_ms(layer_t from, layer_t to) {
+  if (to == LAYER_DIZZY) return 60;
+  if (to == LAYER_HAPPY) return 100;
+  return from == LAYER_HAPPY ? 160 : 200;
+}
+
+static void start_blend(mood_player_t *mp, uint32_t now_ms, uint32_t ms) {
+  mp->blend_from = mp->current;  // whatever was on screen, mid-animation or not
+  mp->blend_t0_ms = now_ms;
+  mp->blend_ms = ms;
+}
+
+static void set_background(mood_player_t *mp, mood_t mood, uint32_t now_ms) {
+  mood_scheduler_set(&mp->scheduler, mood, now_ms);
+  mp->playing = mood;
   mp->mood_t0_ms = now_ms;
+}
+
+void mood_player_init(mood_player_t *mp, uint32_t now_ms) {
+  *mp = (mood_player_t){0};
+  set_background(mp, MOOD_IDLE, now_ms);
+  mp->last_touched_ms = now_ms;
+  mp->shown_layer = LAYER_BACKGROUND;
+  mp->shown_mood = MOOD_IDLE;
   mp->current = face_params_neutral();
-  mp->blend_from = mp->current;
-  mp->blend_ms = 0;
   idle_reset_timers(mp, now_ms);
 }
 
-face_params_t mood_player_tick(mood_player_t *mp, uint32_t now_ms) {
-  if (mood_scheduler_tick(&mp->scheduler, now_ms)) {
-    mp->blend_from = mp->current;  // whatever was on screen, mid-animation or not
-    mp->blend_ms = blend_ms_for(mp->playing, mp->scheduler.mood);
+void mood_player_pat(mood_player_t *mp, uint32_t now_ms) {
+  mp->last_touched_ms = now_ms;
+  if (mp->playing == MOOD_SAD || mp->playing == MOOD_DROWSY || mp->playing == MOOD_ASLEEP) {
+    set_background(mp, MOOD_IDLE, now_ms);
+  }
+  if (mp->dizzy) return;  // dizzy outranks happy
+
+  if (!mp->happy) {
+    mp->happy = true;
+    mp->happy_t0_ms = now_ms - HAPPY_LEAD_MS;
+  } else if (now_ms - mp->happy_t0_ms >= HAPPY_POP_MS) {
+    mp->happy_t0_ms = now_ms - HAPPY_POP_MS;  // already arcs: bounce again
+    start_blend(mp, now_ms, 100);
+  }
+  mp->happy_until_ms = now_ms + 2000;
+}
+
+void mood_player_shake(mood_player_t *mp, uint32_t now_ms) {
+  mp->last_touched_ms = now_ms;
+  // Nobody sleeps through a shake. Sad is left alone: only a pat consoles it.
+  if (mp->playing == MOOD_DROWSY || mp->playing == MOOD_ASLEEP) set_background(mp, MOOD_IDLE, now_ms);
+  mp->happy = false;
+
+  uint32_t u = now_ms - mp->dizzy_t0_ms;
+  if (mp->dizzy && u < mp->dizzy_spin_ms) {
+    if (mp->dizzy_spin_ms < u + 2000) mp->dizzy_spin_ms = u + 2000;  // still going: keep spinning
+    return;
+  }
+  if (mp->dizzy) start_blend(mp, now_ms, 60);  // already recovering: start over
+  mp->dizzy = true;
+  mp->dizzy_t0_ms = now_ms - DIZZY_LEAD_MS;
+  mp->dizzy_spin_ms = DIZZY_SPIN_MS;
+}
+
+#define SLEEP_AFTER_MS (10u * 60u * 1000u)
+
+// Background mood: left alone for 10 minutes Noi falls asleep and stays that
+// way until touched or shaken; otherwise the random scheduler decides.
+static void background_tick(mood_player_t *mp, uint32_t now_ms) {
+  if (now_ms - mp->last_touched_ms >= SLEEP_AFTER_MS) {
+    if (mp->playing != MOOD_ASLEEP) set_background(mp, MOOD_ASLEEP, now_ms);
+  } else if (mood_scheduler_tick(&mp->scheduler, now_ms)) {
     mp->playing = mp->scheduler.mood;
     mp->mood_t0_ms = now_ms;
-    if (mp->playing == MOOD_IDLE) idle_reset_timers(mp, now_ms);
   }
+}
+
+// The one place that decides what gets the screen.
+static layer_t top_layer(mood_player_t *mp, uint32_t now_ms) {
+  if (mp->dizzy && now_ms - mp->dizzy_t0_ms >= mp->dizzy_spin_ms + DIZZY_END_MS) mp->dizzy = false;
+  if (mp->happy && (int32_t)(now_ms - mp->happy_until_ms) >= 0) mp->happy = false;
+  if (mp->dizzy) return LAYER_DIZZY;
+  if (mp->happy) return LAYER_HAPPY;
+  return LAYER_BACKGROUND;
+}
+
+face_params_t mood_player_tick(mood_player_t *mp, uint32_t now_ms) {
+  background_tick(mp, now_ms);
+  layer_t layer = top_layer(mp, now_ms);
+
+  bool layer_changed = layer != mp->shown_layer;
+  bool mood_changed = layer == LAYER_BACKGROUND && mp->playing != mp->shown_mood;
+  if (layer_changed || mood_changed) {
+    start_blend(mp, now_ms,
+                layer_changed ? layer_blend_ms(mp->shown_layer, layer) : blend_ms_for(mp->shown_mood, mp->playing));
+    if (layer == LAYER_BACKGROUND && mp->playing == MOOD_IDLE) idle_reset_timers(mp, now_ms);
+    mp->shown_layer = layer;
+  }
+  if (layer == LAYER_BACKGROUND) mp->shown_mood = mp->playing;
 
   uint32_t u = now_ms - mp->mood_t0_ms;
   face_params_t target;
-  switch (mp->playing) {
-    case MOOD_DROWSY: target = eval_drowsy(now_ms, u); break;
-    case MOOD_ASLEEP: target = eval_asleep(now_ms); break;
-    case MOOD_HAPPY: target = eval_happy(u); break;
-    case MOOD_SAD: target = eval_sad(u); break;
-    default: target = eval_idle(mp, now_ms); break;
+  if (layer == LAYER_DIZZY) {
+    target = eval_dizzy(now_ms - mp->dizzy_t0_ms, mp->dizzy_spin_ms);
+  } else if (layer == LAYER_HAPPY) {
+    target = eval_happy(now_ms - mp->happy_t0_ms);
+  } else {
+    switch (mp->playing) {
+      case MOOD_DROWSY: target = eval_drowsy(now_ms, u); break;
+      case MOOD_ASLEEP: target = eval_asleep(now_ms); break;
+      case MOOD_HAPPY: target = eval_happy(u + HAPPY_LEAD_MS); break;
+      case MOOD_SAD: target = eval_sad(u); break;
+      default: target = eval_idle(mp, now_ms); break;
+    }
   }
 
-  if (mp->blend_ms && u < mp->blend_ms) {
-    target = face_params_lerp(mp->blend_from, target, anim_ease01((float)u / (float)mp->blend_ms));
+  uint32_t b = now_ms - mp->blend_t0_ms;
+  if (b < mp->blend_ms) {
+    target = face_params_lerp(mp->blend_from, target, anim_ease01((float)b / (float)mp->blend_ms));
   }
   mp->current = target;
   return target;

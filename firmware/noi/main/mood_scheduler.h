@@ -27,4 +27,9 @@ void mood_scheduler_init(mood_scheduler_t *s, uint32_t now_ms);
 // scheduled time, and reschedules the next roll 20-60s out. Returns true
 // only when the rolled mood actually differs from the previous one — a
 // same-mood reroll is a no-op for the caller.
+// Sad always leaves within 30s: its hold is capped, and it can't roll twice
+// in a row.
 bool mood_scheduler_tick(mood_scheduler_t *s, uint32_t now_ms);
+
+// Switches to `mood` now and schedules a fresh roll 20-60s out.
+void mood_scheduler_set(mood_scheduler_t *s, mood_t mood, uint32_t now_ms);

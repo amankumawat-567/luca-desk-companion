@@ -36,14 +36,17 @@
 #include "esp_lcd_panel_vendor.h"
 #include "esp_log.h"
 #include "esp_lvgl_port.h"
+#include "esp_random.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "freertos/task.h"
 #include "lvgl.h"
 #include "nvs_flash.h"
 
 #include "eye_model.h"
 #include "mood_player.h"
+#include "shake_detector.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -54,6 +57,7 @@ static const char *TAG = "cheeko-noi";
 // ---------------------------------------------------------------------------
 // Pin map — Cheeko Gotchi v1.2 (same board as firmware/hardware_test)
 // ---------------------------------------------------------------------------
+#define PIN_POWER_OFF 2  // driving this HIGH cuts the power
 #define PIN_PA_CTRL 4
 #define PIN_I2S_MCLK 5
 #define PIN_I2S_DOUT 6
@@ -71,6 +75,8 @@ static const char *TAG = "cheeko-noi";
 
 #define CST810_ADDR 0x15
 #define ES8311_ADDR 0x18
+#define LIS2DH12_ADDR 0x19
+#define LIS2DH12_WHO_AM_I 0x33
 
 #define AUDIO_SAMPLE_RATE 16000
 // Panel is native 240(w)x296(h) portrait. It's rotated 90° left (CCW) in
@@ -90,7 +96,6 @@ static const char *TAG = "cheeko-noi";
 #define COLOR_BG 0x0a0e14
 
 static inline int imin(int a, int b) { return a < b ? a : b; }
-static inline int imax(int a, int b) { return a > b ? a : b; }
 
 // ---------------------------------------------------------------------------
 // Face-local (u, v) coordinate system.
@@ -132,9 +137,9 @@ static void face_xy(int u, int v, int *x, int *y) {
 // State
 // ---------------------------------------------------------------------------
 static i2c_master_bus_handle_t s_i2c_bus;
-static i2c_master_dev_handle_t s_dev_cst810, s_dev_es8311;
+static i2c_master_dev_handle_t s_dev_cst810, s_dev_es8311, s_dev_accel;
 static i2s_chan_handle_t s_tx_chan;
-static bool s_audio_ready;
+static bool s_accel_ready;
 static esp_lcd_panel_io_handle_t s_io;
 static esp_lcd_panel_handle_t s_panel;
 
@@ -169,6 +174,7 @@ static void i2c_init(void) {
   ESP_ERROR_CHECK(i2c_new_master_bus(&cfg, &s_i2c_bus));
   s_dev_cst810 = i2c_add(CST810_ADDR);
   s_dev_es8311 = i2c_add(ES8311_ADDR);
+  s_dev_accel = i2c_add(LIS2DH12_ADDR);
 }
 static bool touch_read(int *x, int *y) {
   uint8_t d[5] = {0};
@@ -177,6 +183,44 @@ static bool touch_read(int *x, int *y) {
   *x = ((d[1] & 0x0f) << 8) | d[2];
   *y = ((d[3] & 0x0f) << 8) | d[4];
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// Accelerometer (LIS2DH12) — sampled at 100Hz into the chip's own FIFO and
+// drained once a frame, so no swing is missed between 30ms frames.
+// ---------------------------------------------------------------------------
+static bool accel_init(void) {
+  uint8_t who = 0;
+  if (!i2c_read_regs(s_dev_accel, 0x0f, &who, 1) || who != LIS2DH12_WHO_AM_I) {
+    ESP_LOGW(TAG, "LIS2DH12 not found (WHO_AM_I=0x%02X)", who);
+    return false;
+  }
+  bool ok = i2c_write_reg(s_dev_accel, 0x20, 0x57);  // 100Hz, X/Y/Z on
+  ok &= i2c_write_reg(s_dev_accel, 0x23, 0x98);      // +-4g (a shake clips at 2g), high resolution
+  ok &= i2c_write_reg(s_dev_accel, 0x24, 0x40);      // FIFO on
+  ok &= i2c_write_reg(s_dev_accel, 0x2e, 0x80);      // stream mode: keep the newest 32
+  return ok;
+}
+
+static shake_detector_t s_shake;
+
+// Feeds every sample since the last call to the detector.
+static bool accel_poll_shake(uint32_t now_ms) {
+  uint8_t src = 0, raw[32 * 6];
+  if (!i2c_read_regs(s_dev_accel, 0x2f, &src, 1)) return false;
+  int n = (src & 0x40) ? 32 : (src & 0x1f);
+  if (n == 0 || !i2c_read_regs(s_dev_accel, 0x28 | 0x80, raw, (size_t)n * 6)) return false;
+
+  bool shaken = false;
+  for (int i = 0; i < n; i++) {
+    const uint8_t *b = &raw[i * 6];
+    // 12-bit left-justified, 2mg per count at +-4g.
+    float x = 2.0f * ((int16_t)((b[1] << 8) | b[0]) >> 4);
+    float y = 2.0f * ((int16_t)((b[3] << 8) | b[2]) >> 4);
+    float z = 2.0f * ((int16_t)((b[5] << 8) | b[4]) >> 4);
+    shaken |= shake_detector_feed(&s_shake, x, y, z, now_ms - (uint32_t)(n - 1 - i) * 10);
+  }
+  return shaken;
 }
 
 // ---------------------------------------------------------------------------
@@ -195,20 +239,37 @@ typedef enum {
 
 #define SWIPE_THRESHOLD_PX 24
 
+// A finger resting this long without moving is a pat already: waiting for it
+// to lift would miss M4's 100ms. A swipe has moved well past PAT_STILL_PX by
+// then, so it still never counts as a pat (M8).
+#define PAT_HOLD_MS 60
+#define PAT_STILL_PX 8
+
 static bool s_touch_down = false;
+static bool s_touch_used = false;  // this contact has already been reported
+static uint32_t s_press_ms;
 static int s_press_x, s_press_y;
 static int s_last_x, s_last_y;
 
 // Call once per loop iteration with the current raw touch reading. Returns
-// the gesture that just completed (GESTURE_NONE most of the time: a gesture
-// only resolves on release).
-static gesture_t gesture_poll(bool touched, int x, int y) {
+// the gesture just recognised, at most one per contact: a pat as soon as it's
+// certain, a swipe on release.
+//
+// TODO(Phase 3): swipe directions are in raw panel axes, which are rotated
+// from the screen's. Nothing uses them yet; map them before the settings page.
+static gesture_t gesture_poll(bool touched, int x, int y, uint32_t now_ms) {
   gesture_t g = GESTURE_NONE;
 
   if (touched && !s_touch_down) {
     s_press_x = x;
     s_press_y = y;
-  } else if (!touched && s_touch_down) {
+    s_press_ms = now_ms;
+    s_touch_used = false;
+  } else if (touched && !s_touch_used && now_ms - s_press_ms >= PAT_HOLD_MS &&
+             abs(x - s_press_x) < PAT_STILL_PX && abs(y - s_press_y) < PAT_STILL_PX) {
+    s_touch_used = true;
+    g = GESTURE_TAP;
+  } else if (!touched && s_touch_down && !s_touch_used) {
     int dx = s_last_x - s_press_x;
     int dy = s_last_y - s_press_y;
     if (abs(dx) < SWIPE_THRESHOLD_PX && abs(dy) < SWIPE_THRESHOLD_PX) {
@@ -262,21 +323,51 @@ static bool audio_init(void) {
   ESP_LOGI(TAG, "ES8311 %s", dac ? "ok" : "FAIL");
   return dac;
 }
-static void play_tone(float freq, int ms, int amp) {
-  if (!s_audio_ready) return;
-  int16_t buf[64 * 2];
-  size_t w = 0;
-  int total = (AUDIO_SAMPLE_RATE * ms) / 1000;
-  for (int f = 0; f < total; f += 64) {
-    int n = imin(64, total - f);
-    for (int i = 0; i < n; ++i) {
-      float t = (float)(f + i) / AUDIO_SAMPLE_RATE;
-      float env = 1.0f - ((float)(f + i) / imax(1, total));
-      int16_t v = (int16_t)(sinf(2.0f * (float)M_PI * freq * t) * env * amp);
-      buf[i * 2] = v; buf[i * 2 + 1] = v;
+
+// Sound plays in its own task so a chirp never holds up a frame (M11). The
+// only callers are reactions to a touch, which is what keeps Noi silent the
+// rest of the time (M6).
+typedef struct {
+  float from_hz, to_hz;
+  int ms, amp;
+} sound_t;
+
+static const sound_t SOUND_PAT = {.from_hz = 880, .to_hz = 1400, .ms = 90, .amp = 7000};
+
+static QueueHandle_t s_sound_q;
+
+// Never blocks. A newer sound replaces one still waiting to start.
+static void sound_play(const sound_t *snd) {
+  if (s_sound_q) xQueueOverwrite(s_sound_q, snd);
+}
+
+static void sound_task(void *arg) {
+  (void)arg;
+  sound_t snd;
+  while (1) {
+    xQueueReceive(s_sound_q, &snd, portMAX_DELAY);
+    int16_t buf[64 * 2];
+    int total = (AUDIO_SAMPLE_RATE * snd.ms) / 1000;
+    float phase = 0;
+    for (int f = 0; f < total; f += 64) {
+      int n = imin(64, total - f);
+      for (int i = 0; i < n; ++i) {
+        float k = (float)(f + i) / total;
+        phase += 2.0f * (float)M_PI * (snd.from_hz + (snd.to_hz - snd.from_hz) * k) / AUDIO_SAMPLE_RATE;
+        int16_t v = (int16_t)(sinf(phase) * (1.0f - k) * snd.amp);
+        buf[i * 2] = v;
+        buf[i * 2 + 1] = v;
+      }
+      size_t w = 0;
+      i2s_channel_write(s_tx_chan, buf, n * 2 * sizeof(int16_t), &w, portMAX_DELAY);
     }
-    i2s_channel_write(s_tx_chan, buf, n * 2 * sizeof(int16_t), &w, portMAX_DELAY);
   }
+}
+
+static bool sound_init(void) {
+  if (!audio_init()) return false;
+  s_sound_q = xQueueCreate(1, sizeof(sound_t));
+  return s_sound_q && xTaskCreate(sound_task, "sound", 4096, NULL, 5, NULL) == pdPASS;
 }
 
 // ---------------------------------------------------------------------------
@@ -364,11 +455,27 @@ static void face_create(void) {
 }
 
 // ---------------------------------------------------------------------------
-// Main — bring up the board, then poll touch/gesture and animate the face.
-// Mood logic, shake, settings and the rest of the PRD's build order land in
-// later phases; this just proves the forked, recentred, gesture-aware base
-// still boots and blinks on real hardware.
+// Main — bring up the board, then each frame: read touch and motion, pass
+// them to the mood player as pats and shakes, and draw the pose it returns.
 // ---------------------------------------------------------------------------
+
+// Frames LVGL actually drew, as opposed to how often the loop below ran.
+static volatile uint32_t s_rendered;
+static void on_render_ready(lv_event_t *e) {
+  (void)e;
+  s_rendered++;
+}
+
+static void react_to_pat(uint32_t now_ms) {
+  mood_player_pat(&s_mood, now_ms);
+  sound_play(&SOUND_PAT);
+  ESP_LOGI(TAG, "pat");
+}
+static void react_to_shake(uint32_t now_ms) {
+  mood_player_shake(&s_mood, now_ms);
+  ESP_LOGI(TAG, "shake");
+}
+
 void app_main(void) {
   ESP_LOGI(TAG, "Cheeko Gotchi Noi / JD9853 240x296");
 
@@ -377,6 +484,10 @@ void app_main(void) {
     nvs_flash_erase();
     nvs_flash_init();
   }
+
+  gpio_config_t off = {.pin_bit_mask = (1ULL << PIN_POWER_OFF), .mode = GPIO_MODE_OUTPUT};
+  gpio_config(&off);
+  gpio_set_level(PIN_POWER_OFF, 0);  // stay on
 
   i2c_init();
   display_init();
@@ -408,7 +519,7 @@ void app_main(void) {
   gpio_set_level(PIN_LCD_BL, 1);  // backlight on
 
   uint32_t boot_ms = (uint32_t)(esp_timer_get_time() / 1000);
-  srand(boot_ms ? boot_ms : 1);  // mood/blink/glance timing only — no crypto use
+  srand(esp_random());  // a different sequence of moods every boot
 
   if (lvgl_port_lock(0)) {
     // LVGL then reports LCD_H_RES x LCD_V_RES (296x240), the landscape
@@ -421,6 +532,10 @@ void app_main(void) {
     // artwork 180° to compensate; fixing the rotation itself instead keeps
     // LVGL's own axes usable for anything drawn later, text included.
     lv_display_set_rotation(disp, LV_DISPLAY_ROTATION_90);
+    // LVGL's default 33ms refresh is slower than our 30ms frames and would
+    // drop some; check often and let the loop below set the pace.
+    lv_timer_set_period(lv_display_get_refr_timer(disp), 10);
+    lv_display_add_event_cb(disp, on_render_ready, LV_EVENT_RENDER_READY, NULL);
     face_create();
     mood_player_init(&s_mood, boot_ms);
     face_params_t f = mood_player_tick(&s_mood, boot_ms);
@@ -429,25 +544,25 @@ void app_main(void) {
     lvgl_port_unlock();
   }
 
-  s_audio_ready = audio_init();
-  ESP_LOGI(TAG, "audio=%d", s_audio_ready);
+  bool sound_ready = sound_init();
+  s_accel_ready = accel_init();
+  ESP_LOGI(TAG, "sound=%d accel=%d", sound_ready, s_accel_ready);
 
   int64_t prev_frame_us = esp_timer_get_time();
   int64_t work_acc_us = 0, period_acc_us = 0;
   int frames = 0;
-  uint32_t last_report_ms = boot_ms;
+  uint32_t last_report_ms = boot_ms, last_rendered = 0;
 
   while (1) {
     int64_t frame_start_us = esp_timer_get_time();
     uint32_t uptime_ms = (uint32_t)(frame_start_us / 1000);
 
-    int rx, ry;
+    int rx = 0, ry = 0;
     bool touched = touch_read(&rx, &ry);
-    gesture_t g = gesture_poll(touched, rx, ry);
+    gesture_t g = gesture_poll(touched, rx, ry, uptime_ms);
     switch (g) {
       case GESTURE_TAP:
-        play_tone(880.0f, 70, 7000);  // placeholder pat chirp; mood reactions land in Phase 2 (M4)
-        ESP_LOGI(TAG, "gesture: tap");
+        react_to_pat(uptime_ms);
         break;
       case GESTURE_SWIPE_UP: ESP_LOGI(TAG, "gesture: swipe up"); break;
       case GESTURE_SWIPE_DOWN: ESP_LOGI(TAG, "gesture: swipe down"); break;
@@ -455,6 +570,18 @@ void app_main(void) {
       case GESTURE_SWIPE_RIGHT: ESP_LOGI(TAG, "gesture: swipe right"); break;
       default: break;
     }
+    if (s_accel_ready && accel_poll_shake(uptime_ms)) react_to_shake(uptime_ms);
+
+#ifdef NOI_SELFTEST
+    // Fakes a pat every 6s and a shake every 12s, to measure the frame rate
+    // in each reaction without anyone touching the device.
+    static uint32_t st_next = 6000, st_n;
+    if (uptime_ms >= st_next) {
+      st_next += 6000;
+      if (st_n++ % 2) react_to_shake(uptime_ms);
+      else react_to_pat(uptime_ms);
+    }
+#endif
 
     face_params_t f = mood_player_tick(&s_mood, uptime_ms);
     if (lvgl_port_lock(0)) {
@@ -472,8 +599,12 @@ void app_main(void) {
     prev_frame_us = frame_start_us;
     frames++;
     if (uptime_ms - last_report_ms >= 2000 && frames > 0) {
-      ESP_LOGI(TAG, "fps=%.1f work=%.1fms", frames * 1000000.0f / (float)period_acc_us,
-               work_acc_us / 1000.0f / frames);
+      uint32_t rendered = s_rendered;
+      ESP_LOGI(TAG, "fps=%.1f loop=%.1f work=%.1fms layer=%d mood=%d motion=%.0fmg",
+               (rendered - last_rendered) * 1000000.0f / (float)period_acc_us, frames * 1000000.0f / (float)period_acc_us,
+               work_acc_us / 1000.0f / frames, s_mood.shown_layer, s_mood.playing, s_shake.peak_mg);
+      last_rendered = rendered;
+      s_shake.peak_mg = 0;
       frames = 0;
       work_acc_us = 0;
       period_acc_us = 0;

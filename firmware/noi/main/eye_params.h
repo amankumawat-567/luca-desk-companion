@@ -15,6 +15,8 @@ typedef struct {
   float slant;   // upper-lid tilt; drops the OUTER corner of each eye (sad)
   float cheek;   // 0..1 lower lid rising in a curve (happy's arcs)
   float n;       // superellipse exponent: 4 = tall rounded rect, 2 = plain ellipse
+  float spiral;  // 0 = eye, 1 = full spiral (dizzy); the eye shrinks away as it grows
+  float spin;    // spiral rotation, radians
 } eye_params_t;
 
 // The two eyes are usually identical, but a glance grows the leading eye and
@@ -24,7 +26,7 @@ typedef struct {
 } face_params_t;
 
 static inline eye_params_t eye_params_neutral(void) {
-  eye_params_t p = {.gx = 0, .gy = 0, .w = 36, .h = 44, .lid = 0, .slant = 0, .cheek = 0, .n = 4};
+  eye_params_t p = {.gx = 0, .gy = 0, .w = 36, .h = 44, .lid = 0, .slant = 0, .cheek = 0, .n = 4, .spiral = 0, .spin = 0};
   return p;
 }
 

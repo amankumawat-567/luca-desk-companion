@@ -17,6 +17,7 @@
 // vertical. The eyes sit side by side along x.
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 #include "eye_params.h"
 #include "lvgl.h"
