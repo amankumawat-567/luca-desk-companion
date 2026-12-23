@@ -45,8 +45,9 @@ typedef struct {
   bool has_prev;
 } eye_t;
 
-// `buf` must hold at least EYE_CANVAS_W * EYE_CANVAS_H bytes and be 4-byte aligned.
-void eye_create(eye_t *eye, lv_obj_t *parent, int socket_cx, int socket_cy, float side, uint8_t *buf);
+// The canvas is w x h px (EYE_CANVAS_W/H to hold any pose); `buf` must hold
+// that many bytes and be 4-byte aligned.
+void eye_create(eye_t *eye, lv_obj_t *parent, int socket_cx, int socket_cy, float side, uint8_t *buf, int w, int h);
 
 // Rasterises the new pose and invalidates just this eye's canvas.
 void eye_set_params(eye_t *eye, const eye_params_t *p);

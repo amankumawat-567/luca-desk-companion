@@ -14,17 +14,20 @@ static uint32_t s_changed_ms;
 static const struct {
   const char *key;
   size_t offset;
-  uint8_t max, fallback;
+  uint8_t min, max, fallback;
 } FIELDS[] = {
-    {"brightness", offsetof(settings_t, brightness), BRIGHTNESS_MAX, 80},
-    {"volume", offsetof(settings_t, volume), VOLUME_MAX, 7},
-    {"theme", offsetof(settings_t, theme), THEME_COUNT - 1, 0},
-    {"mood", offsetof(settings_t, mood), MOOD_COUNT, 0},
+    {"brightness", offsetof(settings_t, brightness), 0, BRIGHTNESS_MAX, 80},
+    {"volume", offsetof(settings_t, volume), 0, VOLUME_MAX, 7},
+    {"theme", offsetof(settings_t, theme), 0, THEME_COUNT - 1, 0},
+    {"mood", offsetof(settings_t, mood), 0, MOOD_COUNT, 0},
+    {"focus", offsetof(settings_t, focus_min), FOCUS_STEP_MIN, FOCUS_MAX_MIN, 25},
+    {"break", offsetof(settings_t, break_min), 1, BREAK_MAX_MIN, 5},
 };
 #define FIELD_COUNT (sizeof(FIELDS) / sizeof(FIELDS[0]))
 
 static void log_settings(const char *what, const settings_t *s) {
-  ESP_LOGI(TAG, "%s brightness=%d volume=%d theme=%d mood=%d", what, s->brightness, s->volume, s->theme, s->mood);
+  ESP_LOGI(TAG, "%s brightness=%d volume=%d theme=%d mood=%d focus=%d break=%d", what, s->brightness, s->volume, s->theme,
+           s->mood, s->focus_min, s->break_min);
 }
 
 settings_t settings_load(void) {
@@ -33,7 +36,7 @@ settings_t settings_load(void) {
   bool open = nvs_open("noi", NVS_READONLY, &h) == ESP_OK;
   for (size_t i = 0; i < FIELD_COUNT; i++) {
     uint8_t v;
-    bool ok = open && nvs_get_u8(h, FIELDS[i].key, &v) == ESP_OK && v <= FIELDS[i].max;
+    bool ok = open && nvs_get_u8(h, FIELDS[i].key, &v) == ESP_OK && v >= FIELDS[i].min && v <= FIELDS[i].max;
     ((uint8_t *)&s)[FIELDS[i].offset] = ok ? v : FIELDS[i].fallback;
   }
   if (open) nvs_close(h);

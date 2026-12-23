@@ -43,6 +43,9 @@ static lv_obj_t *s_tile[TILE_COUNT], *s_mini[TILE_COUNT], *s_auto;
 static uint8_t s_mini_buf[TILE_COUNT][MINI_W * MINI_H] __attribute__((aligned(4)));
 static lv_obj_t *s_theme_name, *s_theme_dot[THEME_COUNT];
 static lv_obj_t *s_volume, *s_steps[VOLUME_MAX];
+static lv_obj_t *s_message, *s_bar;
+static lv_obj_t *s_timer, *s_timer_text, *s_timer_digits, *s_timer_tag, *s_timer_adjust, *s_timer_paused;
+static uint32_t s_eye_color;
 
 static lv_obj_t *plain(lv_obj_t *parent, int x, int y, int w, int h) {
   lv_obj_t *o = lv_obj_create(parent);
@@ -67,9 +70,9 @@ static void show(lv_obj_t *o, bool on) {
   else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
 }
 
-// 24px text on a baseline, `x` being its left, middle or right by `align`.
-static lv_obj_t *text(lv_obj_t *parent, int x, int baseline, lv_text_align_t align, const char *str) {
-  const lv_font_t *font = &lv_font_montserrat_24;
+// Text on a baseline, `x` being its left, middle or right by `align`.
+static lv_obj_t *text_in(const lv_font_t *font, lv_obj_t *parent, int x, int baseline, lv_text_align_t align,
+                         const char *str) {
   int left = align == LV_TEXT_ALIGN_LEFT ? x : (align == LV_TEXT_ALIGN_CENTER ? x - 148 : x - 296);
   lv_obj_t *l = lv_label_create(parent);
   lv_obj_set_style_text_color(l, lv_color_hex(COLOR_TEXT), 0);
@@ -79,6 +82,10 @@ static lv_obj_t *text(lv_obj_t *parent, int x, int baseline, lv_text_align_t ali
   lv_obj_set_width(l, 296);
   lv_label_set_text(l, str);
   return l;
+}
+
+static lv_obj_t *text(lv_obj_t *parent, int x, int baseline, lv_text_align_t align, const char *str) {
+  return text_in(&lv_font_montserrat_24, parent, x, baseline, align, str);
 }
 
 static void create_brightness(lv_obj_t *page) {
@@ -120,7 +127,84 @@ static void create_themes(lv_obj_t *page) {
   for (int i = 0; i < THEME_COUNT; i++) s_theme_dot[i] = box(page, 129 + 16 * i, 208, 7, 7, 4);
 }
 
+static lv_obj_t *mark(lv_obj_t *parent, int x, int y, int w, int h) {
+  lv_obj_t *o = box(parent, x, y, w, h, 3);
+  paint(o, COLOR_TEXT);
+  return o;
+}
+
+static void create_timer(lv_obj_t *screen) {
+  s_timer = plain(screen, 0, 0, 296, 240);
+  s_timer_text = text(s_timer, 148, 197, LV_TEXT_ALIGN_CENTER, "");
+  s_timer_digits = text_in(&lv_font_montserrat_48, s_timer, 148, 206, LV_TEXT_ALIGN_CENTER, "");
+  lv_obj_set_width(s_timer_digits, 150);  // tight, since it changes every second
+  s_timer_tag = text(s_timer, 58, 206, LV_TEXT_ALIGN_LEFT, "Break");
+
+  s_timer_adjust = plain(s_timer, 0, 0, 296, 240);
+  mark(s_timer_adjust, 30, 187, 20, 5);   // minus
+  mark(s_timer_adjust, 246, 187, 20, 5);  // plus
+  mark(s_timer_adjust, 254, 179, 5, 20);
+
+  s_timer_paused = plain(s_timer, 0, 0, 296, 240);
+  mark(s_timer_paused, 33, 180, 18, 18);  // reset
+  text(s_timer_paused, 256, 198, LV_TEXT_ALIGN_CENTER, LV_SYMBOL_PLAY);
+  show(s_timer, false);
+
+  s_message = text(screen, 148, 200, LV_TEXT_ALIGN_CENTER, "");
+  show(s_message, false);
+
+  s_bar = lv_bar_create(screen);
+  lv_obj_remove_style_all(s_bar);
+  lv_obj_set_pos(s_bar, 60, 206);
+  lv_obj_set_size(s_bar, 176, 8);
+  lv_bar_set_range(s_bar, 0, 168);
+  lv_obj_set_style_radius(s_bar, 4, LV_PART_MAIN);
+  lv_obj_set_style_bg_color(s_bar, lv_color_hex(COLOR_TRACK), LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(s_bar, LV_OPA_COVER, LV_PART_MAIN);
+  lv_obj_set_style_radius(s_bar, 4, LV_PART_INDICATOR);
+  lv_obj_set_style_bg_opa(s_bar, LV_OPA_COVER, LV_PART_INDICATOR);
+  show(s_bar, false);
+}
+
+void ui_timer_show(timer_ui_t mode, bool is_break, int value) {
+  static timer_ui_t was_mode;
+  static bool was_break;
+  static int was_value = -1;
+  if (mode == was_mode && is_break == was_break && value == was_value) return;  // called every frame
+  was_mode = mode;
+  was_break = is_break;
+  was_value = value;
+
+  show(s_timer, mode != TIMER_UI_NONE);
+  if (mode == TIMER_UI_NONE) return;
+  const bool running = mode == TIMER_UI_RUNNING;
+  show(s_timer_text, !running);
+  show(s_timer_digits, running);
+  show(s_timer_tag, running && is_break);
+  show(s_timer_adjust, mode == TIMER_UI_READY);
+  show(s_timer_paused, mode == TIMER_UI_PAUSED);
+  if (running) {
+    lv_label_set_text_fmt(s_timer_digits, "%d:%02d", value / 60, value % 60);
+    lv_obj_set_x(s_timer_digits, (is_break ? 192 : 148) - 75);
+  } else if (mode == TIMER_UI_PAUSED) {
+    lv_label_set_text(s_timer_text, "Paused");
+  } else {
+    lv_label_set_text_fmt(s_timer_text, "%d min %s", value, is_break ? "break" : "focus");
+  }
+}
+
+void ui_message_show(const char *msg) {
+  if (msg) lv_label_set_text(s_message, msg);
+  show(s_message, msg != NULL);
+}
+
+void ui_face_bar(float left) {
+  show(s_bar, left >= 0.0f);
+  if (left >= 0.0f) lv_bar_set_value(s_bar, (int)(left * 168.0f), LV_ANIM_OFF);
+}
+
 void ui_create(lv_obj_t *screen) {
+  create_timer(screen);
   for (int i = 0; i < SET_COUNT; i++) {
     s_page[i] = plain(screen, 0, 0, 296, 240);
     show(s_page[i], false);
@@ -146,6 +230,11 @@ void ui_create(lv_obj_t *screen) {
 void ui_brightness_set(int brightness) {
   lv_bar_set_value(s_slider, brightness, LV_ANIM_OFF);
   lv_label_set_text_fmt(s_percent, "%d%%", brightness);
+}
+
+void ui_set_theme(int theme) {
+  s_eye_color = THEMES[theme].eye;
+  lv_obj_set_style_bg_color(s_bar, lv_color_hex(s_eye_color), LV_PART_INDICATOR);
 }
 
 static void fill_brightness(const settings_t *s, bool charging) {
@@ -206,8 +295,8 @@ int ui_mood_at(int x, int y) {
   return c < 3 && r < 2 ? TILE_MOOD[r * 3 + c] : -1;
 }
 
-void ui_volume_show(int volume, const settings_t *s) {
-  for (int i = 0; i < VOLUME_MAX; i++) paint(s_steps[i], i < volume ? THEMES[s->theme].eye : COLOR_TRACK);
+void ui_volume_show(int volume) {
+  for (int i = 0; i < VOLUME_MAX; i++) paint(s_steps[i], i < volume ? s_eye_color : COLOR_TRACK);
   show(s_volume, true);
 }
 

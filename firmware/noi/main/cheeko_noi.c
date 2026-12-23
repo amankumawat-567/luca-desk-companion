@@ -46,6 +46,7 @@
 #include "nvs_flash.h"
 
 #include "eye_model.h"
+#include "focus_timer.h"
 #include "gesture.h"
 #include "mood_player.h"
 #include "power_button.h"
@@ -155,6 +156,13 @@ static esp_lcd_panel_handle_t s_panel;
 
 static eye_t s_eye_l, s_eye_r;
 static mood_player_t s_mood;
+
+// The timer page's empty eyes, behind the ones that drain.
+#define GHOST_W 104
+#define GHOST_H 104
+static eye_t s_ghost_l, s_ghost_r;
+static uint8_t s_ghost_buf_l[GHOST_W * GHOST_H] __attribute__((aligned(4)));
+static uint8_t s_ghost_buf_r[GHOST_W * GHOST_H] __attribute__((aligned(4)));
 
 // A8 alpha masks the eyes are rasterised into (~21 KB each).
 static uint8_t s_eye_buf_l[EYE_CANVAS_W * EYE_CANVAS_H] __attribute__((aligned(4)));
@@ -449,8 +457,14 @@ static void face_create(void) {
   int lx, ly, rx, ry;
   face_xy(-EYE_SOCKET_U, 0, &lx, &ly);
   face_xy(EYE_SOCKET_U, 0, &rx, &ry);
-  eye_create(&s_eye_l, scr, lx, ly, +1.0f, s_eye_buf_l);
-  eye_create(&s_eye_r, scr, rx, ry, -1.0f, s_eye_buf_r);
+  eye_create(&s_ghost_l, scr, lx, ly, +1.0f, s_ghost_buf_l, GHOST_W, GHOST_H);
+  eye_create(&s_ghost_r, scr, rx, ry, -1.0f, s_ghost_buf_r, GHOST_W, GHOST_H);
+  eye_set_color(&s_ghost_l, COLOR_TRACK);
+  eye_set_color(&s_ghost_r, COLOR_TRACK);
+  eye_show(&s_ghost_l, false);
+  eye_show(&s_ghost_r, false);
+  eye_create(&s_eye_l, scr, lx, ly, +1.0f, s_eye_buf_l, EYE_CANVAS_W, EYE_CANVAS_H);
+  eye_create(&s_eye_r, scr, rx, ry, -1.0f, s_eye_buf_r, EYE_CANVAS_W, EYE_CANVAS_H);
   zzz_create(scr, FACE_CX, FACE_CY);
   ui_create(scr);
 }
@@ -482,25 +496,112 @@ static void react_to_shake(uint32_t now_ms) {
 
 
 // ---------------------------------------------------------------------------
+// What's on screen: the alert over settings over the page (the face, or one
+// swiped to beside it)
+// ---------------------------------------------------------------------------
+typedef enum { PAGE_FACE = 0, PAGE_TIMER, PAGE_COUNT } page_t;  // left to right
+
+static page_t s_page;
+static focus_timer_t s_timer;
+static bool s_edit_break;            // the ready page is setting the break's length
+static timer_phase_t s_alert;        // which phase ended; TIMER_READY: no alert
+static uint32_t s_alert_t0_ms;
+static set_page_t s_set_page = SET_NONE;  // SET_NONE: settings are closed
+static uint32_t s_settings_used_ms;       // last touch or button while open
+
+typedef enum { VIEW_FACE, VIEW_TIMER, VIEW_SETTINGS, VIEW_THEME, VIEW_ALERT } view_t;
+
+static view_t current_view(void) {
+  if (s_alert) return VIEW_ALERT;
+  if (s_set_page == SET_THEME) return VIEW_THEME;
+  if (s_set_page != SET_NONE) return VIEW_SETTINGS;
+  return s_page == PAGE_TIMER ? VIEW_TIMER : VIEW_FACE;
+}
+
+static bool charging(void) { return gpio_get_level(PIN_CHARGE_DET) == 0; }
+
+static float timer_left(uint32_t now_ms) {  // 0..1
+  return s_timer.total_ms ? (float)focus_timer_left_ms(&s_timer, now_ms) / s_timer.total_ms : 0.0f;
+}
+
+// One frame of whatever is showing. LVGL lock held.
+static void draw_view(uint32_t now_ms) {
+  const view_t view = current_view();
+  face_params_t f = s_mood.current;
+  if (view == VIEW_THEME) f = mood_player_idle(&s_mood, now_ms);
+  if (view == VIEW_ALERT) f = alert_pose((now_ms - s_alert_t0_ms) % ALERT_CYCLE_MS);
+  if (view == VIEW_TIMER) {
+    float fill = 1.0f - timer_left(now_ms);  // a break fills them back up
+    if (s_timer.phase == TIMER_FOCUS) fill = timer_left(now_ms);
+    if (s_timer.phase == TIMER_READY) fill = s_edit_break ? 0.0f : 1.0f;
+    face_params_t empty = timer_pose(now_ms, 1.0f);
+    eye_set_params(&s_ghost_l, &empty.l);
+    eye_set_params(&s_ghost_r, &empty.r);
+    f = timer_pose(now_ms, fill);
+
+    const bool is_break = s_timer.phase == TIMER_READY ? s_edit_break : s_timer.phase == TIMER_BREAK;
+    if (s_timer.phase == TIMER_READY) {
+      ui_timer_show(TIMER_UI_READY, is_break, is_break ? s_settings.break_min : s_settings.focus_min);
+    } else {
+      int secs = (focus_timer_left_ms(&s_timer, now_ms) + 999) / 1000;
+      ui_timer_show(s_timer.paused ? TIMER_UI_PAUSED : TIMER_UI_RUNNING, is_break, secs);
+    }
+  }
+  if (view != VIEW_SETTINGS) {
+    eye_set_params(&s_eye_l, &f.l);
+    eye_set_params(&s_eye_r, &f.r);
+  }
+  zzz_update(now_ms, view == VIEW_FACE ? f.zzz : 0.0f);
+  ui_face_bar(view == VIEW_FACE && s_timer.phase != TIMER_READY ? timer_left(now_ms) : -1.0f);
+}
+
+// Rearranges the screen after the view changes.
+static void show_view(uint32_t now_ms) {
+  static const struct { int u, cy; float scale; bool eyes; } PLACE[] = {
+      [VIEW_FACE] = {EYE_SOCKET_U, FACE_CY, EYE_SCALE, true},
+      [VIEW_TIMER] = {EYE_SOCKET_U, 94, EYE_SCALE, true},
+      [VIEW_SETTINGS] = {EYE_SOCKET_U, FACE_CY, EYE_SCALE, false},
+      [VIEW_THEME] = {47, 98, EYE_SCALE * 0.9f, true},
+      [VIEW_ALERT] = {54, 98, EYE_SCALE, true},
+  };
+  const view_t view = current_view();
+  gesture_consume(&s_gesture);  // a finger already down belongs to the screen it landed on
+  if (!lvgl_port_lock(0)) return;
+  const int u = PLACE[view].u, cy = PLACE[view].cy;
+  draw_view(now_ms);
+  eye_place(&s_eye_l, FACE_CX - u, cy, PLACE[view].scale);
+  eye_place(&s_eye_r, FACE_CX + u, cy, PLACE[view].scale);
+  eye_show(&s_eye_l, PLACE[view].eyes);
+  eye_show(&s_eye_r, PLACE[view].eyes);
+  if (view == VIEW_TIMER) {
+    eye_place(&s_ghost_l, FACE_CX - u, cy, PLACE[view].scale);
+    eye_place(&s_ghost_r, FACE_CX + u, cy, PLACE[view].scale);
+  } else {
+    ui_timer_show(TIMER_UI_NONE, false, 0);
+  }
+  eye_show(&s_ghost_l, view == VIEW_TIMER);
+  eye_show(&s_ghost_r, view == VIEW_TIMER);
+  ui_message_show(!s_alert ? NULL : (s_alert == TIMER_FOCUS ? "Time for a break" : "Break is over"));
+  ui_settings_show(s_alert ? SET_NONE : s_set_page, &s_settings, charging());
+  lvgl_port_unlock();
+}
+
+static void go_to_page(page_t page, uint32_t now_ms) {
+  s_page = page;
+  ESP_LOGI(TAG, "page %d", page);
+  show_view(now_ms);
+}
+
+// ---------------------------------------------------------------------------
 // Settings pages and volume
 // ---------------------------------------------------------------------------
 #define SETTINGS_IDLE_MS 15000
 #define VOLUME_SHOW_MS 1500
 
-static set_page_t s_set_page = SET_NONE;  // SET_NONE: settings are closed
-static uint32_t s_settings_used_ms;       // last touch or button while open
 static bool s_volume_shown;
 static uint32_t s_volume_shown_ms;
 
 static bool settings_are_open(void) { return s_set_page != SET_NONE; }
-
-static bool charging(void) { return gpio_get_level(PIN_CHARGE_DET) == 0; }
-
-static void draw_face(const face_params_t *f, uint32_t now_ms) {
-  eye_set_params(&s_eye_l, &f->l);
-  eye_set_params(&s_eye_r, &f->r);
-  zzz_update(now_ms, f->zzz);
-}
 
 // LVGL lock held.
 static void apply_theme(void) {
@@ -509,6 +610,7 @@ static void apply_theme(void) {
   eye_set_color(&s_eye_l, t->eye);
   eye_set_color(&s_eye_r, t->eye);
   zzz_set_color(t->eye);
+  ui_set_theme(s_settings.theme);
 }
 
 static void apply_mood(uint32_t now_ms) {
@@ -520,22 +622,8 @@ static void apply_mood(uint32_t now_ms) {
 static void settings_go(set_page_t page, uint32_t now_ms) {
   s_set_page = page;
   s_settings_used_ms = now_ms;
-  gesture_consume(&s_gesture);  // a finger already down belongs to the screen it landed on
-  if (lvgl_port_lock(0)) {
-    bool eyes = page == SET_NONE || page == SET_THEME;
-    float k = page == SET_THEME ? 0.9f : 1.0f;  // the theme page's eyes sit smaller and higher
-    int u = (int)(EYE_SOCKET_U * k + 0.5f), cy = page == SET_THEME ? 98 : FACE_CY;
-    face_params_t idle = mood_player_idle(&s_mood, now_ms);
-    draw_face(page == SET_NONE ? &s_mood.current : &idle, now_ms);
-    if (page != SET_NONE) zzz_update(now_ms, 0);
-    eye_place(&s_eye_l, FACE_CX - u, cy, EYE_SCALE * k);
-    eye_place(&s_eye_r, FACE_CX + u, cy, EYE_SCALE * k);
-    eye_show(&s_eye_l, eyes);
-    eye_show(&s_eye_r, eyes);
-    ui_settings_show(page, &s_settings, charging());
-    lvgl_port_unlock();
-  }
   ESP_LOGI(TAG, "settings page %d", page);
+  show_view(now_ms);
 }
 
 static void settings_refresh(void) {
@@ -607,11 +695,91 @@ static void change_volume(int step, uint32_t now_ms) {
   s_volume_shown_ms = now_ms;
   s_settings_used_ms = now_ms;
   if (lvgl_port_lock(0)) {
-    ui_volume_show(s_settings.volume, &s_settings);
+    ui_volume_show(s_settings.volume);
     lvgl_port_unlock();
   }
   sound_play(&SND_TAP);
   ESP_LOGI(TAG, "volume %d", s_settings.volume);
+}
+
+// ---------------------------------------------------------------------------
+// Focus timer and alert (S2, S3)
+// ---------------------------------------------------------------------------
+#define ALERT_MAX_MS 60000
+
+static void timer_start(timer_phase_t phase, uint32_t now_ms) {
+  int minutes = phase == TIMER_FOCUS ? s_settings.focus_min : s_settings.break_min;
+  focus_timer_start(&s_timer, phase, minutes * 60000, now_ms);
+  sound_play(&SND_FOCUS_START);
+  ESP_LOGI(TAG, "timer: %s, %d min", phase == TIMER_FOCUS ? "focus" : "break", minutes);
+}
+
+static void timer_gesture(gesture_type_t g, uint32_t now_ms) {
+  const int x = s_gesture.press_x;
+  const bool ready = s_timer.phase == TIMER_READY;
+  if (ready && (g == GESTURE_SWIPE_UP || g == GESTURE_SWIPE_DOWN)) {
+    s_edit_break = !s_edit_break;
+    sound_play(&SND_TAP);
+  } else if (g != GESTURE_TAP) {
+    return;
+  } else if (ready && (x < 80 || x > 216)) {
+    int dir = x < 80 ? -1 : 1;
+    int step = s_edit_break ? 1 : FOCUS_STEP_MIN, max = s_edit_break ? BREAK_MAX_MIN : FOCUS_MAX_MIN;
+    uint8_t *minutes = s_edit_break ? &s_settings.break_min : &s_settings.focus_min;
+    int v = *minutes + dir * step;
+    if (v >= step && v <= max) *minutes = (uint8_t)v;
+    sound_play(&SND_TAP);
+  } else if (ready) {
+    timer_start(s_edit_break ? TIMER_BREAK : TIMER_FOCUS, now_ms);
+  } else if (s_timer.paused && x < 80) {
+    focus_timer_reset(&s_timer);
+    sound_play(&SND_TAP);
+  } else {
+    focus_timer_toggle(&s_timer, now_ms);
+    sound_play(s_timer.paused ? &SND_PAUSE : &SND_RESUME);
+  }
+}
+
+static void alert_end(page_t page, uint32_t now_ms) {
+  s_alert = TIMER_READY;
+  s_edit_break = false;
+  mood_player_stay_awake(&s_mood, now_ms);
+  go_to_page(page, now_ms);
+}
+
+// A touch, a swipe or a shake. Focus is followed by its break; a break by
+// the face, pleased to see you.
+static void alert_answer(uint32_t now_ms) {
+  if (s_alert == TIMER_FOCUS) {
+    timer_start(TIMER_BREAK, now_ms);
+    alert_end(PAGE_TIMER, now_ms);
+  } else {
+    mood_player_pat(&s_mood, now_ms);
+    alert_end(PAGE_FACE, now_ms);
+    sound_play_pat();
+  }
+}
+
+static void timer_tick(uint32_t now_ms) {
+  static uint32_t cycle;
+  timer_phase_t ended = focus_timer_poll(&s_timer, now_ms);
+  if (ended) {
+    ESP_LOGI(TAG, "timer: %s over", ended == TIMER_FOCUS ? "focus" : "break");
+    s_alert = ended;
+    s_alert_t0_ms = now_ms;
+    s_set_page = SET_NONE;
+    cycle = UINT32_MAX;
+    show_view(now_ms);
+  }
+  if (focus_timer_running(&s_timer)) mood_player_stay_awake(&s_mood, now_ms);
+  if (!s_alert) return;
+
+  if (now_ms - s_alert_t0_ms >= ALERT_MAX_MS) {
+    alert_end(PAGE_FACE, now_ms);
+  } else if ((now_ms - s_alert_t0_ms) / ALERT_CYCLE_MS != cycle) {
+    cycle = (now_ms - s_alert_t0_ms) / ALERT_CYCLE_MS;
+    sound_play(s_alert == TIMER_FOCUS ? &SND_TIME_IS_UP : &SND_BREAK_OVER);
+  }
 }
 
 static void buttons_init(void) {
@@ -635,7 +803,9 @@ static void buttons_poll(bool touched, uint32_t now_ms) {
   if (touched) touched_ms = now_ms;
   bool near_touch = touched_ms && now_ms - touched_ms < 300;
   if (power_button_poll(&power, gpio_get_level(PIN_POWER_KEY) == 1, now_ms) && !near_touch) {
-    settings_go(settings_are_open() ? SET_NONE : SET_BRIGHTNESS, now_ms);
+    mood_player_stay_awake(&s_mood, now_ms);
+    if (s_alert) alert_end(PAGE_FACE, now_ms);  // enough: no break, no fuss
+    else settings_go(settings_are_open() ? SET_NONE : SET_BRIGHTNESS, now_ms);
   }
   bool up = gpio_get_level(PIN_VOLUME_UP) == 0, down = gpio_get_level(PIN_VOLUME_DOWN) == 0;
   if (up && !was_up) change_volume(+1, now_ms);
@@ -709,8 +879,8 @@ void app_main(void) {
     apply_theme();
     mood_player_init(&s_mood, boot_ms);
     apply_mood(boot_ms);
-    face_params_t f = mood_player_tick(&s_mood, boot_ms);
-    draw_face(&f, boot_ms);
+    mood_player_tick(&s_mood, boot_ms);
+    draw_view(boot_ms);
     lvgl_port_unlock();
   }
   vTaskDelay(pdMS_TO_TICKS(60));  // let the first frame reach the panel
@@ -733,25 +903,30 @@ void app_main(void) {
     bool touched = touch_read(&rx, &ry);
     buttons_poll(touched, uptime_ms);
 
+    if (touched) mood_player_stay_awake(&s_mood, uptime_ms);
+    timer_tick(uptime_ms);
+
     gesture_type_t g = gesture_poll(&s_gesture, touched, rx, ry, uptime_ms);
-    if (settings_are_open()) {
+    // Always drained, so an old shake can't turn up later.
+    const bool shaken = s_accel_ready && accel_poll_shake(uptime_ms);
+    const view_t view = current_view();
+    if (view == VIEW_ALERT) {
+      if (g == GESTURE_TAP || g >= GESTURE_SWIPE_UP || shaken) alert_answer(uptime_ms);
+    } else if (settings_are_open()) {
       settings_touch(touched, rx, g, uptime_ms);
-      g = GESTURE_NONE;  // none of it reaches the face
+    } else if (g == GESTURE_SWIPE_LEFT || g == GESTURE_SWIPE_RIGHT) {
+      int page = (int)s_page + (g == GESTURE_SWIPE_LEFT ? 1 : -1);
+      if (page >= 0 && page < PAGE_COUNT) go_to_page((page_t)page, uptime_ms);
+    } else if (view == VIEW_TIMER) {
+      timer_gesture(g, uptime_ms);
+    } else {
+      if (g == GESTURE_PRESS) mood_player_press(&s_mood, uptime_ms);
+      if (g == GESTURE_PRESS_CANCEL) mood_player_press_cancel(&s_mood);
+      if (g == GESTURE_TAP) react_to_pat(uptime_ms);
+      if (shaken) react_to_shake(uptime_ms);
     }
-    switch (g) {
-      case GESTURE_PRESS: mood_player_press(&s_mood, uptime_ms); break;
-      case GESTURE_PRESS_CANCEL: mood_player_press_cancel(&s_mood); break;
-      case GESTURE_TAP:
-        react_to_pat(uptime_ms);
-        break;
-      case GESTURE_SWIPE_UP: ESP_LOGI(TAG, "gesture: swipe up"); break;
-      case GESTURE_SWIPE_DOWN: ESP_LOGI(TAG, "gesture: swipe down"); break;
-      case GESTURE_SWIPE_LEFT: ESP_LOGI(TAG, "gesture: swipe left"); break;
-      case GESTURE_SWIPE_RIGHT: ESP_LOGI(TAG, "gesture: swipe right"); break;
-      default: break;
-    }
-    // Always drained, but a page outranks dizzy.
-    if (s_accel_ready && accel_poll_shake(uptime_ms) && !settings_are_open()) react_to_shake(uptime_ms);
+    // Left alone long enough to fall asleep: do it on the face.
+    if (s_page != PAGE_FACE && mood_player_left_alone(&s_mood, uptime_ms)) go_to_page(PAGE_FACE, uptime_ms);
 
     if (s_volume_shown && uptime_ms - s_volume_shown_ms >= VOLUME_SHOW_MS && lvgl_port_lock(0)) {
       ui_volume_hide();
@@ -761,9 +936,9 @@ void app_main(void) {
     settings_tick(&s_settings, uptime_ms);
 
 #ifdef NOI_SELFTEST
-    // Runs a 45s script of reactions and controls, to measure the frame rate
+    // Runs a 65s script of reactions and controls, to measure the frame rate
     // in each and check saving, without anyone touching the device.
-    static uint32_t st_next = 4000, st_n;
+    static uint32_t st_next = 4000, st_n = NOI_SELFTEST == 2 ? 11 : 0;  // 2: just the timer
     static int st_brightness = -1;  // put back afterwards
     if (st_brightness < 0) st_brightness = s_settings.brightness;
     if (uptime_ms >= st_next) {
@@ -780,17 +955,24 @@ void app_main(void) {
           set_brightness(st_brightness, uptime_ms);
           change_volume(+1, uptime_ms);
           settings_go(SET_MOOD, uptime_ms);  // left alone from here: closes itself after 15s
-          break;  // idle from here: closes itself at 15s
+          break;
+        case 11:  // a 6s focus, seen on its page and then on the face
+          go_to_page(PAGE_TIMER, uptime_ms);
+          timer_start(TIMER_FOCUS, uptime_ms);
+          s_timer.end_ms = uptime_ms + (s_timer.total_ms = 6000);
+          break;
+        case 12: go_to_page(PAGE_FACE, uptime_ms); break;
+        case 14: alert_answer(uptime_ms); break;
+        case 15: focus_timer_reset(&s_timer); break;
         default: break;
       }
     }
     if (st_n == 5 && s_set_page == SET_BRIGHTNESS) set_brightness((int)(uptime_ms / 20 % 100), uptime_ms);
 #endif
 
-    face_params_t f = mood_player_tick(&s_mood, uptime_ms);
-    if (s_set_page == SET_THEME) f = mood_player_idle(&s_mood, uptime_ms);
-    if ((!settings_are_open() || s_set_page == SET_THEME) && lvgl_port_lock(0)) {
-      draw_face(&f, uptime_ms);
+    mood_player_tick(&s_mood, uptime_ms);
+    if (lvgl_port_lock(0)) {
+      draw_view(uptime_ms);
       lvgl_port_unlock();
     }
 
@@ -804,9 +986,9 @@ void app_main(void) {
     frames++;
     if (uptime_ms - last_report_ms >= 2000 && frames > 0) {
       uint32_t rendered = s_rendered;
-      ESP_LOGI(TAG, "fps=%.1f loop=%.1f work=%.1fms layer=%d mood=%d page=%d motion=%.0fmg",
+      ESP_LOGI(TAG, "fps=%.1f loop=%.1f work=%.1fms layer=%d mood=%d page=%d set=%d motion=%.0fmg",
                (rendered - last_rendered) * 1000000.0f / (float)period_acc_us, frames * 1000000.0f / (float)period_acc_us,
-               work_acc_us / 1000.0f / frames, s_mood.shown_layer, s_mood.playing, s_set_page, s_shake.peak_mg);
+               work_acc_us / 1000.0f / frames, s_mood.shown_layer, s_mood.playing, s_page, s_set_page, s_shake.peak_mg);
       last_rendered = rendered;
       s_shake.peak_mg = 0;
       frames = 0;

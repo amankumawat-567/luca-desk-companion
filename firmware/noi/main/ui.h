@@ -28,5 +28,13 @@ bool ui_on_slider(int y);
 int ui_brightness_at(int x);
 int ui_mood_at(int x, int y);  // a settings_t mood, or -1
 
-void ui_volume_show(int volume, const settings_t *s);
+// The timer page's text and controls.
+typedef enum { TIMER_UI_NONE, TIMER_UI_READY, TIMER_UI_RUNNING, TIMER_UI_PAUSED } timer_ui_t;
+void ui_timer_show(timer_ui_t mode, bool is_break, int value);  // minutes when ready, else seconds left
+
+void ui_message_show(const char *msg);  // under the eyes; NULL hides it
+void ui_face_bar(float left);           // time left as a thin bar, 0..1; negative hides it
+void ui_set_theme(int theme);
+
+void ui_volume_show(int volume);
 void ui_volume_hide(void);

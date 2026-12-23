@@ -79,4 +79,14 @@ void mood_player_set_shape(float w, float h, float n);
 face_params_t mood_player_idle(mood_player_t *mp, uint32_t now_ms);
 face_params_t mood_still(mood_t mood);
 
+// The timer page's eyes, drained to `fill` (0..1); and the alert, u_ms into
+// a pulse that repeats every ALERT_CYCLE_MS in step with its sound.
+#define ALERT_CYCLE_MS 1700
+face_params_t timer_pose(uint32_t now_ms, float fill);
+face_params_t alert_pose(uint32_t u_ms);
+
+// Something was touched, or Noi has company: puts off falling asleep.
+void mood_player_stay_awake(mood_player_t *mp, uint32_t now_ms);
+bool mood_player_left_alone(const mood_player_t *mp, uint32_t now_ms);  // for 10 minutes
+
 face_params_t mood_player_tick(mood_player_t *mp, uint32_t now_ms);

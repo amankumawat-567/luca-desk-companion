@@ -39,12 +39,18 @@ int main(int argc, char **argv) {
   lv_display_set_buffers(d, draw_buf, NULL, sizeof draw_buf, LV_DISPLAY_RENDER_MODE_PARTIAL);
   lv_obj_t *scr = lv_screen_active();
   lv_obj_set_style_bg_color(scr, lv_color_hex(COLOR_BG), 0);
-  eye_t l, r;
-  eye_create(&l, scr, 96, 120, +1, bl);
-  eye_create(&r, scr, 200, 120, -1, br);
+  static uint8_t gl[104 * 104] __attribute__((aligned(4))), gr[104 * 104] __attribute__((aligned(4)));
+  eye_t l, r, g1, g2;
+  eye_create(&g1, scr, 96, 94, +1, gl, 104, 104);
+  eye_create(&g2, scr, 200, 94, -1, gr, 104, 104);
+  eye_set_color(&g1, COLOR_TRACK); eye_set_color(&g2, COLOR_TRACK);
+  eye_show(&g1, false); eye_show(&g2, false);
+  eye_create(&l, scr, 96, 120, +1, bl, EYE_CANVAS_W, EYE_CANVAS_H);
+  eye_create(&r, scr, 200, 120, -1, br, EYE_CANVAS_W, EYE_CANVAS_H);
   zzz_create(scr, 148, 120);
   ui_create(scr);
 
+  ui_set_theme(0);
   settings_t s = {.brightness = 80, .volume = 7};
   for (int t = 0; t < THEME_COUNT; t++) {
     char name[32];
@@ -69,6 +75,29 @@ int main(int argc, char **argv) {
   s.mood = 1 + MOOD_SAD;
   ui_settings_show(SET_MOOD, &s, true); save(dir, "mood_sad");
   s.brightness = 0;
-  ui_settings_show(SET_BRIGHTNESS, &s, true); ui_volume_show(4, &s); save(dir, "volume");
+  ui_settings_show(SET_BRIGHTNESS, &s, true); ui_volume_show(4); save(dir, "volume");
+  ui_volume_hide();
+  ui_settings_show(SET_NONE, &s, true);
+  mood_player_set_shape(THEMES[0].w, THEMES[0].h, THEMES[0].n);
+  eye_set_color(&l, THEMES[0].eye); eye_set_color(&r, THEMES[0].eye);
+  struct { const char *name; timer_ui_t mode; bool brk; int value; float fill; } T[] = {
+      {"t_ready", TIMER_UI_READY, false, 25, 1}, {"t_ready_break", TIMER_UI_READY, true, 5, 0},
+      {"t_run", TIMER_UI_RUNNING, false, 862, 0.575f}, {"t_paused", TIMER_UI_PAUSED, false, 862, 0.575f},
+      {"t_break", TIMER_UI_RUNNING, true, 118, 0.6f}, {"t_long", TIMER_UI_RUNNING, false, 5400, 1}};
+  eye_show(&l, true); eye_show(&r, true); eye_show(&g1, true); eye_show(&g2, true);
+  eye_place(&l, 96, 94, 2); eye_place(&r, 200, 94, 2);
+  for (int i = 0; i < 6; i++) {
+    face_params_t f = timer_pose(0, 1); eye_set_params(&g1, &f.l); eye_set_params(&g2, &f.r);
+    f = timer_pose(0, T[i].fill); eye_set_params(&l, &f.l); eye_set_params(&r, &f.r);
+    ui_timer_show(T[i].mode, T[i].brk, T[i].value);
+    save(dir, T[i].name);
+  }
+  ui_timer_show(TIMER_UI_NONE, false, 0); eye_show(&g1, false); eye_show(&g2, false);
+  face_params_t f = alert_pose(300);
+  eye_place(&l, 94, 98, 2); eye_place(&r, 202, 98, 2); eye_set_params(&l, &f.l); eye_set_params(&r, &f.r);
+  ui_message_show("Time for a break"); save(dir, "u_alert");
+  ui_message_show(NULL); f = mood_still(MOOD_IDLE);
+  eye_place(&l, 96, 120, 2); eye_place(&r, 200, 120, 2); eye_set_params(&l, &f.l); eye_set_params(&r, &f.r);
+  ui_face_bar(0.6f); save(dir, "u_facebar");
   return 0;
 }

@@ -293,7 +293,7 @@ void mood_player_shake(mood_player_t *mp, uint32_t now_ms) {
 // way until touched or shaken; otherwise the random scheduler decides.
 static void background_tick(mood_player_t *mp, uint32_t now_ms) {
   if (mp->chosen) return;  // holds until Auto is picked (S7)
-  if (now_ms - mp->last_touched_ms >= SLEEP_AFTER_MS) {
+  if (mood_player_left_alone(mp, now_ms)) {
     if (mp->playing != MOOD_ASLEEP) set_background(mp, MOOD_ASLEEP, now_ms);
   } else if (mood_scheduler_tick(&mp->scheduler, now_ms)) {
     mp->playing = mp->scheduler.mood;
@@ -328,6 +328,31 @@ face_params_t mood_still(mood_t mood) {
     }
     default: return both(rest());
   }
+}
+
+face_params_t timer_pose(uint32_t now_ms, float fill) {
+  eye_params_t e = rest();
+  e.gx = 3.0f * anim_wave((float)(now_ms % 7000), 7000.0f);
+  e.lid = 1.0f - fill;
+  return both(e);
+}
+
+face_params_t alert_pose(uint32_t u_ms) {
+  float u = (float)u_ms;
+  float pop = anim_hold(u, 100, 230, 420, 560) + anim_hold(u, 640, 770, 960, 1100);
+  float grow = 1.08f + 0.17f * pop;
+  eye_params_t e = rest();
+  e.w *= grow;
+  e.h *= grow;
+  e.gx = 3.0f * (anim_go(u, 100, 200) - anim_go(u, 1000, 1100)) * anim_wave(u, 170.0f);
+  e.gy = -2.0f * pop;
+  return both(e);
+}
+
+void mood_player_stay_awake(mood_player_t *mp, uint32_t now_ms) { mp->last_touched_ms = now_ms; }
+
+bool mood_player_left_alone(const mood_player_t *mp, uint32_t now_ms) {
+  return now_ms - mp->last_touched_ms >= SLEEP_AFTER_MS;
 }
 
 // The one place that decides what gets the screen.

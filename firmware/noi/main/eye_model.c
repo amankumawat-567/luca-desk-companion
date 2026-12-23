@@ -48,11 +48,12 @@ static void eye_render(eye_t *eye) {
   if (drawn) eye->prev_dirty = cur;
 }
 
-void eye_create(eye_t *eye, lv_obj_t *parent, int socket_cx, int socket_cy, float side, uint8_t *buf) {
+void eye_create(eye_t *eye, lv_obj_t *parent, int socket_cx, int socket_cy, float side, uint8_t *buf,
+                int w, int h) {
   eye->buf = buf;
-  eye->w = EYE_CANVAS_W;
-  eye->h = EYE_CANVAS_H;
-  eye->stride = EYE_CANVAS_W;
+  eye->w = w;
+  eye->h = h;
+  eye->stride = w;
   eye->cx = socket_cx;
   eye->cy = socket_cy;
   eye->scale = EYE_SCALE;
@@ -63,8 +64,8 @@ void eye_create(eye_t *eye, lv_obj_t *parent, int socket_cx, int socket_cy, floa
   lv_obj_t *c = lv_canvas_create(parent);
   lv_obj_remove_style_all(c);
   lv_obj_clear_flag(c, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-  lv_canvas_set_buffer(c, buf, EYE_CANVAS_W, EYE_CANVAS_H, LV_COLOR_FORMAT_A8);
-  lv_obj_set_pos(c, socket_cx - EYE_CANVAS_W / 2, socket_cy - EYE_CANVAS_H / 2);
+  lv_canvas_set_buffer(c, buf, w, h, LV_COLOR_FORMAT_A8);
+  lv_obj_set_pos(c, socket_cx - w / 2, socket_cy - h / 2);
   lv_obj_set_style_image_recolor_opa(c, LV_OPA_COVER, 0);
   eye->canvas = c;
 
