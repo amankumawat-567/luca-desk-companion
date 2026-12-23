@@ -14,19 +14,21 @@ static face_params_t both(eye_params_t e) {
   face_params_t f;
   f.l = e;
   f.r = e;
+  f.zzz = 0;
   return f;
 }
 
-// Asleep: flat bars that breathe, sitting lower than the open eye.
-// (The PRD's drifting "Z"s aren't drawn yet — they live outside the eye
-// canvases and are a decorative extra, not part of the eye model.)
+// Asleep: flat bars that breathe, sitting lower than the open eye, with "Z"s
+// drifting up beside them (zzz_draw.h).
 static face_params_t eval_asleep(uint32_t t) {
   float br = anim_wave((float)t, 3800.0f);
   eye_params_t e = eye_params_neutral();
   e.h = 7.0f;
   e.w = 36.0f + 2.0f * br;
   e.gy = 13.0f + 3.0f * br;
-  return both(e);
+  face_params_t f = both(e);
+  f.zzz = 1.0f;
+  return f;
 }
 
 // Nodding off: droop, sink, jolt half open, give in — then settle into Asleep.
@@ -245,7 +247,9 @@ void mood_player_shake(mood_player_t *mp, uint32_t now_ms) {
   mp->dizzy_spin_ms = DIZZY_SPIN_MS;
 }
 
+#ifndef SLEEP_AFTER_MS
 #define SLEEP_AFTER_MS (10u * 60u * 1000u)
+#endif
 
 // Background mood: left alone for 10 minutes Noi falls asleep and stays that
 // way until touched or shaken; otherwise the random scheduler decides.

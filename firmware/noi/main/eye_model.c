@@ -2,6 +2,7 @@
 
 #include <math.h>
 #include <string.h>
+#include "mask.h"
 
 static void px_add(uint8_t *px, float a) {
   if (a <= 0.0f) return;
@@ -40,34 +41,13 @@ static void col_fill(uint8_t *buf, int stride, int h, int col, float y0, float y
 #define SPIRAL_SWEEP (5.0f * 3.14159265f)  // 2.5 turns
 #define SPIRAL_STROKE_R (2.0f * EYE_SCALE)
 
-static void stamp_dab(eye_t *eye, float px, float py) {
-  const float outer = SPIRAL_STROKE_R + 0.5f, inner = SPIRAL_STROKE_R - 0.5f;
-  int x0 = (int)(px - outer), x1 = (int)(px + outer) + 1;
-  int y0 = (int)(py - outer), y1 = (int)(py + outer) + 1;
-  if (x0 < 0) x0 = 0;
-  if (y0 < 0) y0 = 0;
-  if (x1 > eye->w - 1) x1 = eye->w - 1;
-  if (y1 > eye->h - 1) y1 = eye->h - 1;
-  for (int y = y0; y <= y1; y++) {
-    uint8_t *line = eye->buf + (size_t)y * eye->stride;
-    float dy = (float)y + 0.5f - py;
-    for (int x = x0; x <= x1; x++) {
-      if (line[x] == 255) continue;
-      float dx = (float)x + 0.5f - px;
-      float d2 = dx * dx + dy * dy;
-      if (d2 >= outer * outer) continue;
-      uint8_t a = d2 <= inner * inner ? 255 : (uint8_t)((outer - sqrtf(d2)) * 255.0f);
-      if (a > line[x]) line[x] = a;
-    }
-  }
-}
-
 static void spiral_render(eye_t *eye, float cx, float cy) {
   const eye_params_t *p = &eye->params;
+  const mask_t m = {.buf = eye->buf, .w = eye->w, .h = eye->h, .stride = eye->stride};
   const float grow = SPIRAL_R * p->spiral * EYE_SCALE / SPIRAL_SWEEP;  // px of radius per radian
   for (float a = 0.0f; a < SPIRAL_SWEEP;) {
     float r = EYE_SCALE + a * grow;
-    stamp_dab(eye, cx + eye->side * r * cosf(a + p->spin), cy + r * sinf(a + p->spin));
+    mask_dab(&m, cx + eye->side * r * cosf(a + p->spin), cy + r * sinf(a + p->spin), SPIRAL_STROKE_R, 255.0f);
     a += 3.0f / (r > 6.0f ? r : 6.0f);
   }
 }

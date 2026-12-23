@@ -51,5 +51,6 @@ face_params_t face_params_lerp(face_params_t a, face_params_t b, float t) {
   face_params_t o;
   o.l = eye_lerp(a.l, b.l, t);
   o.r = eye_lerp(a.r, b.r, t);
+  o.zzz = lerpf(a.zzz, b.zzz, t);
   return o;
 }

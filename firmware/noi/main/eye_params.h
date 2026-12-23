@@ -23,6 +23,7 @@ typedef struct {
 // shrinks the trailing one, so they're carried as a pair.
 typedef struct {
   eye_params_t l, r;
+  float zzz;  // 0..1, how visible the sleeping "Z"s are
 } face_params_t;
 
 static inline eye_params_t eye_params_neutral(void) {
@@ -34,5 +35,6 @@ static inline face_params_t face_params_neutral(void) {
   face_params_t f;
   f.l = eye_params_neutral();
   f.r = f.l;
+  f.zzz = 0;
   return f;
 }

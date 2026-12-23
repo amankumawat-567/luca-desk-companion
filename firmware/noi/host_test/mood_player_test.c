@@ -68,7 +68,10 @@ int main(void) {
   t = run(&mp, 0, 600002);
   CHECK(mp.playing == MOOD_ASLEEP);
   t = run(&mp, t, 300000);
-  CHECK(mp.playing == MOOD_ASLEEP);
+  CHECK(mp.playing == MOOD_ASLEEP && mp.current.zzz == 1.0f);
+  mood_player_pat(&mp, t);
+  t = run(&mp, t, 200);
+  CHECK(mp.current.zzz == 0.0f);  // no "Z"s once woken
 
   // Sad never lasts 30s; hammer random moods, pats and shakes at 1ms steps
   // and look for any discontinuity.
@@ -88,7 +91,7 @@ int main(void) {
       }
     }
     face_params_t f = mood_player_tick(&mp, t);
-    float s = fmaxf(eye_step(prev.l, f.l), eye_step(prev.r, f.r));
+    float s = fmaxf(fmaxf(eye_step(prev.l, f.l), eye_step(prev.r, f.r)), 20 * fabsf(prev.zzz - f.zzz));
     if (s > 1.5f) printf("jump %.1f at %u layer=%d mood=%d\n", s, t, mp.shown_layer, mp.playing);
     if (s > worst) worst = s;
     prev = f;

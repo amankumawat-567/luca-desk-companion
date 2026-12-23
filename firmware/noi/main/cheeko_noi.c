@@ -51,6 +51,7 @@
 #include "settings.h"
 #include "shake_detector.h"
 #include "ui.h"
+#include "zzz.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -494,6 +495,7 @@ static void face_create(void) {
   face_xy(EYE_SOCKET_U, 0, &rx, &ry);
   eye_create(&s_eye_l, scr, lx, ly, +1.0f, s_eye_buf_l);
   eye_create(&s_eye_r, scr, rx, ry, -1.0f, s_eye_buf_r);
+  zzz_create(scr, FACE_CX, FACE_CY);
   ui_create(scr);
 }
 
@@ -531,9 +533,10 @@ static uint32_t s_settings_used_ms;  // last touch or button while open
 static bool s_volume_shown;
 static uint32_t s_volume_shown_ms;
 
-static void draw_eyes(const face_params_t *f) {
+static void draw_face(const face_params_t *f, uint32_t now_ms) {
   eye_set_params(&s_eye_l, &f->l);
   eye_set_params(&s_eye_r, &f->r);
+  zzz_update(now_ms, f->zzz);
 }
 
 static void settings_open(bool open, uint32_t now_ms) {
@@ -541,7 +544,8 @@ static void settings_open(bool open, uint32_t now_ms) {
   s_settings_used_ms = now_ms;
   s_touch_used = true;  // a finger already down belongs to the screen it landed on
   if (lvgl_port_lock(0)) {
-    draw_eyes(&s_mood.current);
+    draw_face(&s_mood.current, now_ms);
+    if (open) zzz_update(now_ms, 0);
     eye_show(&s_eye_l, !open);
     eye_show(&s_eye_r, !open);
     ui_settings_show(open, s_settings.brightness);
@@ -665,7 +669,7 @@ void app_main(void) {
     face_create();
     mood_player_init(&s_mood, boot_ms);
     face_params_t f = mood_player_tick(&s_mood, boot_ms);
-    draw_eyes(&f);
+    draw_face(&f, boot_ms);
     lvgl_port_unlock();
   }
   vTaskDelay(pdMS_TO_TICKS(60));  // let the first frame reach the panel
@@ -737,7 +741,7 @@ void app_main(void) {
 
     face_params_t f = mood_player_tick(&s_mood, uptime_ms);
     if (!s_settings_open && lvgl_port_lock(0)) {
-      draw_eyes(&f);
+      draw_face(&f, uptime_ms);
       lvgl_port_unlock();
     }
 
