@@ -8,6 +8,7 @@
 #include "clock.h"
 #include "lvgl.h"
 #include "settings.h"
+#include "wifi_time.h"
 
 typedef enum {
   SET_NONE = -1,
@@ -16,6 +17,7 @@ typedef enum {
   SET_THEME,
   SET_TIME,
   SET_DATE,
+  SET_WIFI,
   SET_COUNT,
 } set_page_t;
 
@@ -29,6 +31,9 @@ void ui_brightness_set(int brightness);
 
 // Fills in the time and date pages. Cheap to call every frame.
 void ui_time_set(const struct tm *t);
+
+// Fills in the Wi-Fi page. Cheap to call every frame.
+void ui_wifi_set(const wifi_time_status_t *w);
 
 // Where touches land.
 bool ui_on_slider(int y);

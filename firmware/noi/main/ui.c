@@ -49,6 +49,8 @@ static uint32_t s_eye_color;
 static lv_obj_t *s_clock, *s_clock_time, *s_clock_date;
 static lv_obj_t *s_set_hhmm, *s_set_day, *s_set_month, *s_set_year;
 
+static lv_obj_t *s_wifi_line[3], *s_wifi_setup, *s_wifi_qr, *s_wifi_password;
+
 LV_FONT_DECLARE(noi_digits_82)
 LV_FONT_DECLARE(noi_digits_72)
 
@@ -242,6 +244,70 @@ void ui_time_set(const struct tm *t) {
   was = *t;
 }
 
+static void create_wifi(lv_obj_t *page) {
+  for (int i = 0; i < 3; i++) {
+    lv_obj_t *l = s_wifi_line[i] = text(page, 140, 88 + 36 * i, LV_TEXT_ALIGN_CENTER, "");
+    lv_obj_set_x(l, 24);
+    lv_obj_set_width(l, 232);
+    lv_obj_set_height(l, lv_font_montserrat_24.line_height);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+  }
+  lv_obj_set_style_text_color(s_wifi_line[1], lv_color_hex(COLOR_TEXT_QUIET), 0);
+
+  s_wifi_setup = plain(page, 0, 0, 296, 240);
+  lv_obj_t *card = box(s_wifi_setup, 24, 54, 132, 132, 10);
+  paint(card, COLOR_TEXT);
+  s_wifi_qr = lv_qrcode_create(card);
+  lv_qrcode_set_size(s_wifi_qr, 116);
+  lv_qrcode_set_dark_color(s_wifi_qr, lv_color_hex(COLOR_BG));
+  lv_qrcode_set_light_color(s_wifi_qr, lv_color_hex(COLOR_TEXT));
+  lv_obj_center(s_wifi_qr);
+
+  lv_obj_t *how = text_in(&lv_font_montserrat_14, s_wifi_setup, 168, 68, LV_TEXT_ALIGN_LEFT,
+                          "Scan this, or\njoin\nNoi setup:");
+  lv_obj_set_width(how, 96);
+  s_wifi_password = text(s_wifi_setup, 168, 142, LV_TEXT_ALIGN_LEFT, "");
+  lv_obj_set_width(s_wifi_password, 96);
+  lv_obj_t *then = text_in(&lv_font_montserrat_14, s_wifi_setup, 24, 210, LV_TEXT_ALIGN_LEFT,
+                           "No page? Open 192.168.4.1");
+  lv_obj_set_style_text_color(then, lv_color_hex(COLOR_TEXT_QUIET), 0);
+}
+
+void ui_wifi_set(const wifi_time_status_t *w) {
+  static wifi_time_status_t was = {.state = -1};
+  if (memcmp(w, &was, sizeof(was)) == 0) return;
+  was = *w;
+
+  const bool setup = w->state == WIFI_TIME_SETUP;
+  show(s_wifi_setup, setup);
+  for (int i = 0; i < 3; i++) show(s_wifi_line[i], !setup);
+  if (setup) {
+    char code[64];
+    int n = lv_snprintf(code, sizeof(code), "WIFI:T:WPA;S:" WIFI_SETUP_SSID ";P:%s;;", w->setup_password);
+    lv_qrcode_update(s_wifi_qr, code, (uint32_t)n);
+    lv_label_set_text_fmt(s_wifi_password, "%.4s\n%.4s", w->setup_password, w->setup_password + 4);
+    return;
+  }
+
+  const char *first = "Time by Wi-Fi", *last = "Tap to set up";
+  if (w->state == WIFI_TIME_JOINING) {
+    first = "Checking...";
+    last = "";
+  } else if (w->state == WIFI_TIME_FAILED) {
+    first = w->problem;
+    last = "Tap to set up";
+  }
+  lv_label_set_text(s_wifi_line[0], first);
+  lv_label_set_text(s_wifi_line[1], w->ssid);
+  if (w->state == WIFI_TIME_OK) {
+    struct tm t;
+    localtime_r(&w->checked_at, &t);
+    lv_label_set_text_fmt(s_wifi_line[2], "Set at %02d:%02d", t.tm_hour, t.tm_min);
+  } else {
+    lv_label_set_text(s_wifi_line[2], last);
+  }
+}
+
 clock_field_t ui_time_field_at(set_page_t page, int x) {
   if (page == SET_TIME) return x < 140 ? CLOCK_HOUR : CLOCK_MINUTE;
   return x < (DAY_X + MONTH_X) / 2 ? CLOCK_DAY : (x < (MONTH_X + YEAR_X) / 2 ? CLOCK_MONTH : CLOCK_YEAR);
@@ -295,6 +361,7 @@ void ui_create(lv_obj_t *screen) {
   create_moods(s_page[SET_MOOD]);
   create_themes(s_page[SET_THEME]);
   create_set_time(s_page[SET_TIME], s_page[SET_DATE]);
+  create_wifi(s_page[SET_WIFI]);
 
   s_dots = plain(screen, 266, 120 - 8 * SET_COUNT, 8, 16 * SET_COUNT);
   for (int i = 0; i < SET_COUNT; i++) s_dot[i] = box(s_dots, 0, 4 + 16 * i, 7, 7, 4);

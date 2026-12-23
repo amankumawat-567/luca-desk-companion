@@ -56,6 +56,7 @@
 #include "sound_synth.h"
 #include "theme.h"
 #include "ui.h"
+#include "wifi_time.h"
 #include "zzz.h"
 
 #ifndef M_PI
@@ -554,6 +555,10 @@ static void draw_view(uint32_t now_ms) {
     if (view == VIEW_CLOCK) ui_clock_show(&t, clock_is_set());
     else ui_time_set(&t);
   }
+  if (s_set_page == SET_WIFI) {
+    wifi_time_status_t w = wifi_time_status();
+    ui_wifi_set(&w);
+  }
   if (view != VIEW_SETTINGS) {
     eye_set_params(&s_eye_l, &f.l);
     eye_set_params(&s_eye_r, &f.r);
@@ -629,6 +634,7 @@ static void apply_mood(uint32_t now_ms) {
 
 // Shows a settings page, or closes settings with SET_NONE.
 static void settings_go(set_page_t page, uint32_t now_ms) {
+  if (s_set_page == SET_WIFI && page != SET_WIFI) wifi_time_stop_setup();
   s_set_page = page;
   s_settings_used_ms = now_ms;
   ESP_LOGI(TAG, "settings page %d", page);
@@ -704,6 +710,17 @@ static void settings_touch(bool touched, int x, gesture_type_t g, uint32_t now_m
     }
     if (step) {
       clock_adjust(ui_time_field_at(s_set_page, s_gesture.press_x), s_gesture.press_y < 120 ? 1 : -1);
+      sound_play(&SND_TAP);
+    }
+  }
+
+  if (s_set_page == SET_WIFI) {
+    wifi_time_state_t w = wifi_time_status().state;
+    if (w == WIFI_TIME_SETUP || w == WIFI_TIME_JOINING) {
+      s_settings_used_ms = now_ms;  // busy with a phone: stay open
+      mood_player_stay_awake(&s_mood, now_ms);
+    } else if (g == GESTURE_TAP) {
+      wifi_time_start_setup();
       sound_play(&SND_TAP);
     }
   }
@@ -794,6 +811,7 @@ static void timer_tick(uint32_t now_ms) {
     ESP_LOGI(TAG, "timer: %s over", ended == TIMER_FOCUS ? "focus" : "break");
     s_alert = ended;
     s_alert_t0_ms = now_ms;
+    wifi_time_stop_setup();
     s_set_page = SET_NONE;
     cycle = UINT32_MAX;
     show_view(now_ms);
@@ -915,6 +933,7 @@ void app_main(void) {
 
   bool sound_ready = sound_init();
   s_accel_ready = accel_init();
+  wifi_time_init();
   ESP_LOGI(TAG, "sound=%d accel=%d", sound_ready, s_accel_ready);
 
   int64_t prev_frame_us = esp_timer_get_time();
@@ -967,7 +986,7 @@ void app_main(void) {
 #ifdef NOI_SELFTEST
     // Runs a 65s script of reactions and controls, to measure the frame rate
     // in each and check saving, without anyone touching the device.
-    static uint32_t st_next = 4000, st_n = NOI_SELFTEST == 2 ? 11 : (NOI_SELFTEST == 3 ? 20 : 0);  // 2: timer, 3: clock
+    static uint32_t st_next = 4000, st_n = NOI_SELFTEST == 2 ? 11 : (NOI_SELFTEST > 2 ? NOI_SELFTEST * 10 - 10 : 0);  // 2: timer, 3: clock, 4: Wi-Fi
     static int st_brightness = -1;  // put back afterwards
     if (st_brightness < 0) st_brightness = s_settings.brightness;
     if (uptime_ms >= st_next) {
@@ -998,6 +1017,8 @@ void app_main(void) {
         case 22: settings_go(SET_DATE, uptime_ms); clock_adjust(CLOCK_MONTH, -1); break;
         case 23: settings_go(SET_NONE, uptime_ms); react_to_pat(uptime_ms); break;
         case 24: react_to_shake(uptime_ms); break;
+        case 30: settings_go(SET_WIFI, uptime_ms); wifi_time_start_setup(); break;
+        case 36: settings_go(SET_NONE, uptime_ms); break;
         default: break;
       }
     }

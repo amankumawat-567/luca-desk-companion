@@ -2,6 +2,7 @@
 // PPM files, to compare with the PRD. Needs LVGL built for the host with
 // LV_CONF_SKIP, LV_COLOR_DEPTH=16 and the fonts sdkconfig.defaults turns on.
 #include <stdio.h>
+#include <string.h>
 #include "eye_model.h"
 #include "mood_player.h"
 #include "theme.h"
@@ -109,5 +110,11 @@ int main(int argc, char **argv) {
   ui_time_set(&t);
   ui_settings_show(SET_TIME, &s, true); save(dir, "v_time");
   ui_settings_show(SET_DATE, &s, true); save(dir, "v_date");
+  wifi_time_status_t w = {.state = WIFI_TIME_OFF};
+  ui_settings_show(SET_WIFI, &s, true); ui_wifi_set(&w); save(dir, "w_off");
+  w.state = WIFI_TIME_SETUP; strcpy(w.setup_password, "48217730"); ui_wifi_set(&w); save(dir, "w_setup");
+  w.state = WIFI_TIME_JOINING; strcpy(w.ssid, "Home network"); ui_wifi_set(&w); save(dir, "w_join");
+  w.state = WIFI_TIME_OK; ui_wifi_set(&w); save(dir, "w_ok");
+  w.state = WIFI_TIME_FAILED; w.problem = "Wrong password?"; strcpy(w.ssid, "A very long network name 5GHz"); ui_wifi_set(&w); save(dir, "w_fail");
   return 0;
 }

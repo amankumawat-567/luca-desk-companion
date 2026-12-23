@@ -1,0 +1,6 @@
+# As ESP-IDF's single-app table, but with room for Wi-Fi in the app. NVS stays
+# where it was, so saved settings survive the change.
+# Name,   Type, SubType, Offset,  Size
+nvs,      data, nvs,     0x9000,  0x6000
+phy_init, data, phy,     0xf000,  0x1000
+factory,  app,  factory, 0x10000, 4M
