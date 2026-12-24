@@ -27,6 +27,11 @@ demo/out/
 # --- Python ---
 __pycache__/
 *.pyc
+.venv/
+
+# --- Keys, and what the helper saves on this computer ---
+.env
+/helper/data/
 
 # --- Cheeko Gotchi SDK: kept locally, not part of Luca ---
 # Upstream: https://github.com/ALTIO-AI-PRIVATE-LIMITED/cheeko-gotchi
