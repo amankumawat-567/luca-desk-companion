@@ -62,6 +62,7 @@ static face_params_t eval_drowsy(uint32_t t, uint32_t u_ms) {
 // Happy: squash, pop into arcs (the lower lid curves up and the shape goes
 // rounder), bounce a couple of times, settle.
 #define HAPPY_LEAD_MS 280  // skips the pause before the squash, so a pat shows at once
+#define LOOK_UP 5.0f       // how far, when it hears its name
 #define HAPPY_POP_MS 540   // arcs fully formed, bouncing starts
 static face_params_t eval_happy(uint32_t u_ms) {
   float u = (float)u_ms;
@@ -265,6 +266,17 @@ mood_t mood_player_pat(mood_player_t *mp, uint32_t now_ms) {
   return was;
 }
 
+void mood_player_name(mood_player_t *mp, uint32_t now_ms) {
+  const bool was_happy = mp->happy;
+  mood_player_pat(mp, now_ms);
+  if (!mp->happy || mp->looking_up) return;
+  // The ears spring up first; the eyes turn happy a third of a second later.
+  if (!was_happy) mp->happy_t0_ms = now_ms - 70;
+  mp->happy_until_ms = now_ms + 2300;
+  mp->looking_up = true;
+  mp->look_up_t0_ms = now_ms;
+}
+
 void mood_player_shake(mood_player_t *mp, uint32_t now_ms) {
   mp->last_touched_ms = now_ms;
   // Nobody sleeps through a shake. Sad is left alone: only a pat consoles it.
@@ -356,6 +368,7 @@ bool mood_player_left_alone(const mood_player_t *mp, uint32_t now_ms) {
 static layer_t top_layer(mood_player_t *mp, uint32_t now_ms) {
   if (mp->dizzy && now_ms - mp->dizzy_t0_ms >= mp->dizzy_spin_ms + DIZZY_END_MS) mp->dizzy = false;
   if (mp->happy && (int32_t)(now_ms - mp->happy_until_ms) >= 0) mp->happy = false;
+  if (!mp->happy) mp->looking_up = false;
   if (mp->dizzy) return LAYER_DIZZY;
   if (mp->happy) return LAYER_HAPPY;
   return LAYER_BACKGROUND;
@@ -381,6 +394,11 @@ face_params_t mood_player_tick(mood_player_t *mp, uint32_t now_ms) {
     target = eval_dizzy(now_ms - mp->dizzy_t0_ms, mp->dizzy_spin_ms);
   } else if (layer == LAYER_HAPPY) {
     target = eval_happy(now_ms - mp->happy_t0_ms);
+    if (mp->looking_up) {
+      const float up = LOOK_UP * anim_go((float)(now_ms - mp->look_up_t0_ms), 0, 200);
+      target.l.gy -= up;
+      target.r.gy -= up;
+    }
   } else {
     switch (mp->playing) {
       case MOOD_DROWSY: target = eval_drowsy(now_ms, u); break;

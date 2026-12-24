@@ -1,8 +1,9 @@
 // Draws every settings page on a computer with the real UI code and LVGL, as
 // PPM files. Needs LVGL built for the host with
-// LV_CONF_SKIP, LV_COLOR_DEPTH=16 and the fonts sdkconfig.defaults turns on.
+// LV_CONF_SKIP, LV_COLOR_DEPTH=16 and the fonts sdkconfig.defaults turns on, and -DWAKE_WORD_PHRASE='"Hey Luca"'.
 #include <stdio.h>
 #include <string.h>
+#include "face/ears.h"
 #include "face/eye_model.h"
 #include "face/mood_player.h"
 #include "ui/theme.h"
@@ -125,5 +126,45 @@ int main(int argc, char **argv) {
   w.state = WIFI_TIME_JOINING; strcpy(w.ssid, "Home network"); ui_wifi_set(&w); save(dir, "w_join");
   w.state = WIFI_TIME_OK; ui_wifi_set(&w); save(dir, "w_ok");
   w.state = WIFI_TIME_FAILED; w.problem = "Wrong password?"; strcpy(w.ssid, "A very long network name 5GHz"); ui_wifi_set(&w); save(dir, "w_fail");
+  static const struct { const char *name; bool on; voice_ui_t state; } V[] = {
+      {"y_off", false, VOICE_UI_OFF}, {"y_on", true, VOICE_UI_LISTENING}, {"y_heard", true, VOICE_UI_HEARD}};
+  for (int i = 0; i < 3; i++) {
+    ui_settings_show(SET_VOICE, &s, true); ui_voice_set(V[i].on, V[i].state); save(dir, V[i].name);
+  }
+  ui_settings_show(SET_NONE, &s, true);
+  static uint8_t el[EAR_BYTES] __attribute__((aligned(4))), er[EAR_BYTES] __attribute__((aligned(4)));
+  ears_create(scr, el, er);
+  eye_show(&l, true); eye_show(&r, true);
+  // Each theme: listening, name heard (springing up, then happy), asleep, tucking away.
+  static const char *const E[] = {"listen", "perk", "happy", "asleep", "tuck"};
+  for (int i = 0; i < THEME_COUNT; i++) {
+    const theme_t *th = &THEMES[i];
+    mood_player_set_shape(th->w, th->h, th->n);
+    eye_set_color(&l, th->eye); eye_set_color(&r, th->eye); zzz_set_color(th->eye);
+    ears_set_theme(th->ears, COLOR_BG, th->eye, th->ear_inside);
+    for (int k = 0; k < 5; k++) {
+      static mood_player_t mp;
+      mood_player_init(&mp, 0);
+      const int32_t heard = k == 1 ? 160 : (k == 2 ? 1000 : -1);
+      f = mood_player_tick(&mp, 1000);
+      if (heard >= 0) mood_player_name(&mp, 1000);
+      for (int u = 0; u <= heard; u += 20) f = mood_player_tick(&mp, 1000 + u);
+      if (k == 3) { f = mood_still(MOOD_ASLEEP); f.zzz = 1; }
+      const float out = k == 4 ? 0.5f : 1;
+      const int cy = 120 + (int)(th->ear_room * out);
+      eye_place(&l, 96, cy, 2); eye_place(&r, 200, cy, 2);
+      eye_set_params(&l, &f.l); eye_set_params(&r, &f.r);
+      ears_pose_t e = ears_on_face(th->ears, 148, cy, 52, th->h * 2, &f, out, heard, 1000);
+      ears_show(&e, false); zzz_update(2500, f.zzz);
+      char name[24]; snprintf(name, sizeof name, "z_%d_%s", i, E[k]); save(dir, name);
+    }
+    zzz_update(0, 0);
+    eye_place(&l, 126, 54, 0.85f); eye_place(&r, 170, 54, 0.85f);
+    ui_clock_show(&t, true);
+    ears_pose_t e = ears_in_corner(th->ears, 250, 48, 1, -1, 1000);
+    ears_show(&e, true);
+    char name[24]; snprintf(name, sizeof name, "z_%d_clock", i); save(dir, name);
+    ui_clock_show(NULL, false);
+  }
   return 0;
 }

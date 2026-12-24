@@ -4,6 +4,7 @@
 #include "face/eye_draw.h"
 #include "face/mood_player.h"
 #include "ui/theme.h"
+#include "voice/wake_word.h"
 
 // Brightness
 #define SLIDER_X 38
@@ -49,6 +50,8 @@ static uint32_t s_eye_color;
 static lv_obj_t *s_dice_hint, *s_dice_total;
 static lv_obj_t *s_clock, *s_clock_time, *s_clock_date;
 static lv_obj_t *s_set_hhmm, *s_set_day, *s_set_month, *s_set_year;
+
+static lv_obj_t *s_switch, *s_knob, *s_voice_state;
 
 static lv_obj_t *s_wifi_line[3], *s_wifi_setup, *s_wifi_qr, *s_wifi_password;
 
@@ -309,6 +312,37 @@ void ui_wifi_set(const wifi_time_status_t *w) {
   }
 }
 
+#define SWITCH_W 72
+#define SWITCH_H 40
+#define KNOB 30
+
+static void create_voice(lv_obj_t *page) {
+  text(page, SLIDER_X, 80, LV_TEXT_ALIGN_LEFT, WAKE_WORD_PHRASE);
+  s_switch = box(page, SLIDER_X + SLIDER_W - SWITCH_W, 52, SWITCH_W, SWITCH_H, SWITCH_H / 2);
+  s_knob = box(s_switch, 0, (SWITCH_H - KNOB) / 2, KNOB, KNOB, KNOB / 2);
+  s_voice_state = text(page, SLIDER_X, 128, LV_TEXT_ALIGN_LEFT, "");
+  lv_obj_t *power = text(page, SLIDER_X, 176, LV_TEXT_ALIGN_LEFT, "Works best\nplugged in");
+  lv_obj_set_style_text_color(power, lv_color_hex(COLOR_TEXT_QUIET), 0);
+}
+
+void ui_voice_set(bool on, voice_ui_t state) {
+  static const char *const SAYS[] = {[VOICE_UI_OFF] = "Not listening",
+                                     [VOICE_UI_LISTENING] = "Listening",
+                                     [VOICE_UI_HEARD] = "Heard you!",
+                                     [VOICE_UI_PAUSED] = "Starting...",
+                                     [VOICE_UI_FAILED] = "Can't listen"};
+  static int was = -1;
+  static uint32_t was_color;
+  const int now = state * 2 + on;
+  if (now == was && s_eye_color == was_color) return;
+  was = now;
+  was_color = s_eye_color;
+  paint(s_switch, on ? s_eye_color : COLOR_TRACK);
+  paint(s_knob, on ? COLOR_BG : COLOR_TEXT_QUIET);
+  lv_obj_set_x(s_knob, on ? SWITCH_W - KNOB - 5 : 5);
+  lv_label_set_text(s_voice_state, SAYS[state]);
+}
+
 clock_field_t ui_time_field_at(set_page_t page, int x) {
   if (page == SET_TIME) return x < 140 ? CLOCK_HOUR : CLOCK_MINUTE;
   return x < (DAY_X + MONTH_X) / 2 ? CLOCK_DAY : (x < (MONTH_X + YEAR_X) / 2 ? CLOCK_MONTH : CLOCK_YEAR);
@@ -382,6 +416,7 @@ void ui_create(lv_obj_t *screen) {
   create_themes(s_page[SET_THEME]);
   create_set_time(s_page[SET_TIME], s_page[SET_DATE]);
   create_wifi(s_page[SET_WIFI]);
+  create_voice(s_page[SET_VOICE]);
 
   s_dots = plain(screen, 266, 120 - 8 * SET_COUNT, 8, 16 * SET_COUNT);
   for (int i = 0; i < SET_COUNT; i++) s_dot[i] = box(s_dots, 0, 4 + 16 * i, 7, 7, 4);

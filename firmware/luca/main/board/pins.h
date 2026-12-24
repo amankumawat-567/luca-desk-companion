@@ -27,4 +27,5 @@
 #define CST810_ADDR 0x15
 #define ES8311_ADDR 0x18
 #define LIS2DH12_ADDR 0x19
+#define ES7210_ADDR 0x40
 #define LIS2DH12_WHO_AM_I 0x33

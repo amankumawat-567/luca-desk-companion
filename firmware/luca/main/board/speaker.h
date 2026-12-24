@@ -7,7 +7,7 @@
 
 #define VOLUME_MAX 10  // steps; 0 is silent
 
-bool speaker_init(void);
+bool speaker_init(void);  // also starts the bus the microphones use
 void speaker_set_volume(int volume);  // 0..VOLUME_MAX
 
 // Never blocks. Cuts off whatever is playing.

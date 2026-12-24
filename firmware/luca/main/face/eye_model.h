@@ -23,9 +23,6 @@
 #include "face/eye_params.h"
 #include "lvgl.h"
 
-// Eye units -> pixels, at full size.
-#define EYE_SCALE 2.0f
-
 // Canvas big enough for any theme's pose: the widest is Cream mid-glance, the
 // tallest Sky when sad.
 #define EYE_CANVAS_W 160

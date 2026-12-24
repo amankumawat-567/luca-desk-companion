@@ -17,7 +17,7 @@
 // settings pages and the timer alert rank above these; app/ handles them.
 typedef enum {
   LAYER_BACKGROUND = 0,
-  LAYER_HAPPY,  // from a pat
+  LAYER_HAPPY,  // from a pat, or its name
   LAYER_DIZZY,  // from a shake
 } layer_t;
 
@@ -30,7 +30,8 @@ typedef struct {
 
   bool happy, dizzy;  // which reactions are active
   bool pressing;      // happy was only started by a press
-  uint32_t happy_t0_ms, happy_until_ms;
+  bool looking_up;            // happy, because it heard its name
+  uint32_t happy_t0_ms, happy_until_ms, look_up_t0_ms;
   uint32_t dizzy_t0_ms, dizzy_spin_ms;  // spin_ms: when the spirals start to shrink
 
   layer_t shown_layer;  // what `current` was drawn from, to spot a change
@@ -64,6 +65,9 @@ void mood_player_press(mood_player_t *mp, uint32_t now_ms);
 void mood_player_press_cancel(mood_player_t *mp);
 mood_t mood_player_pat(mood_player_t *mp, uint32_t now_ms);
 void mood_player_shake(mood_player_t *mp, uint32_t now_ms);
+
+// It heard its name: wakes and cheers up as from a pat, and looks up.
+void mood_player_name(mood_player_t *mp, uint32_t now_ms);
 
 // Holds one background mood until mood_player_auto(). Pats and shakes still
 // play on top.

@@ -22,12 +22,13 @@ static const struct {
     {"mood", offsetof(settings_t, mood), 0, MOOD_COUNT, 0},
     {"focus", offsetof(settings_t, focus_min), FOCUS_STEP_MIN, FOCUS_MAX_MIN, 25},
     {"break", offsetof(settings_t, break_min), 1, BREAK_MAX_MIN, 5},
+    {"listen", offsetof(settings_t, listen), 0, 1, 0},
 };
 #define FIELD_COUNT (sizeof(FIELDS) / sizeof(FIELDS[0]))
 
 static void log_settings(const char *what, const settings_t *s) {
-  ESP_LOGI(TAG, "%s brightness=%d volume=%d theme=%d mood=%d focus=%d break=%d", what, s->brightness, s->volume, s->theme,
-           s->mood, s->focus_min, s->break_min);
+  ESP_LOGI(TAG, "%s brightness=%d volume=%d theme=%d mood=%d focus=%d break=%d listen=%d", what, s->brightness, s->volume, s->theme,
+           s->mood, s->focus_min, s->break_min, s->listen);
 }
 
 settings_t settings_load(void) {

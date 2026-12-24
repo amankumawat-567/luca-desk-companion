@@ -9,6 +9,7 @@ face/      The eyes: moods, animation and drawing.
 input/     Turning raw touches, presses and movement into gestures.
 sound/     The sounds, as lists of notes, and what plays them.
 time/      The clock, the focus timer, and setting the time over Wi-Fi.
+voice/     Listening for its name.
 ui/        Text, settings pages, colours and fonts.
 ```
 
@@ -26,6 +27,8 @@ ui/        Text, settings pages, colours and fonts.
 | How hard a shake has to be | `input/shake_detector.h` |
 | A settings page | `ui/ui.c` for how it looks, `app/settings_pages.c` for what it does |
 | Something Luca remembers | `app/settings.h`, and the table in `app/settings.c` |
+| The ears | `face/ears_draw.c` for shape and movement, `ui/theme.h` for colours |
+| The name it listens for, and how sure it has to be | `CMakeLists.txt`; see `wakeword/` to train a new one |
 | The page a phone sees during Wi-Fi setup | `time/setup.html` |
 | Pins, or anything about your board | `board/` |
 

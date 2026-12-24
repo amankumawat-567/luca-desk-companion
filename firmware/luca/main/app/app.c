@@ -9,6 +9,8 @@
 #include "esp_random.h"
 #include "face/anim_timeline.h"
 #include "time/clock.h"
+#include "time/wifi_time.h"
+#include "voice/voice.h"
 
 static const char *TAG = "luca";
 
@@ -25,6 +27,24 @@ void react_to_pat(uint32_t now_ms) {
   else if (was == MOOD_SAD) sound_play(&SND_COMFORT);
   else sound_play_pat();
   ESP_LOGI(TAG, "pat");
+}
+
+// Without a sound: Luca never makes noise unless it is touched, shaken or
+// its timer ends.
+void react_to_name(uint32_t now_ms) {
+  mood_player_name(&app.mood, now_ms);
+  app.heard_ms = now_ms;
+  app.settings_used_ms = now_ms;
+  ESP_LOGI(TAG, "name");
+}
+
+// Wi-Fi needs the memory listening uses, so it waits while the radio is on —
+// and on the Wi-Fi page, so the memory is free before setup can start.
+static void voice_tick(uint32_t now_ms) {
+  const wifi_time_state_t wifi = wifi_time_status().state;
+  const bool radio = app.set_page == SET_WIFI || wifi == WIFI_TIME_SETUP || wifi == WIFI_TIME_JOINING;
+  voice_listen(app.settings.listen && !radio);
+  if (voice_take_heard() && app.settings.listen && !app.alert) react_to_name(now_ms);
 }
 
 void react_to_shake(uint32_t now_ms) {
@@ -104,6 +124,7 @@ void app_frame(bool touched, int x, int y, bool shaken, uint32_t now_ms) {
 
   if (touched) mood_player_stay_awake(&app.mood, now_ms);
   timer_tick(now_ms);
+  voice_tick(now_ms);
 
   gesture_type_t g = gesture_poll(&app.gesture, touched, x, y, now_ms);
   const view_t view = view_current();

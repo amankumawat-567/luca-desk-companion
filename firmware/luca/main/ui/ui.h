@@ -18,6 +18,7 @@ typedef enum {
   SET_TIME,
   SET_DATE,
   SET_WIFI,
+  SET_VOICE,
   SET_COUNT,
 } set_page_t;
 
@@ -34,6 +35,10 @@ void ui_time_set(const struct tm *t);
 
 // Fills in the Wi-Fi page. Cheap to call every frame.
 void ui_wifi_set(const wifi_time_status_t *w);
+
+// Fills in the voice page. Cheap to call every frame.
+typedef enum { VOICE_UI_OFF, VOICE_UI_LISTENING, VOICE_UI_HEARD, VOICE_UI_PAUSED, VOICE_UI_FAILED } voice_ui_t;
+void ui_voice_set(bool on, voice_ui_t state);
 
 // Where touches land.
 bool ui_on_slider(int y);

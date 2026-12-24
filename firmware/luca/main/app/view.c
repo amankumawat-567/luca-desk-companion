@@ -1,15 +1,19 @@
 #include "app/app.h"
 
+#include <math.h>
 #include "board/buttons.h"
 #include "board/display.h"
 #include "esp_log.h"
 #include "esp_lvgl_port.h"
+#include "face/anim_timeline.h"
 #include "face/dice.h"
+#include "face/ears.h"
 #include "face/eye_model.h"
 #include "face/zzz.h"
 #include "time/clock.h"
 #include "time/wifi_time.h"
 #include "ui/theme.h"
+#include "voice/voice.h"
 
 static const char *TAG = "luca-view";
 
@@ -21,12 +25,15 @@ static const char *TAG = "luca-view";
 
 static eye_t s_eye_l, s_eye_r;
 
-// The timer page's empty eyes, behind the ones that drain.
+// The timer page's empty eyes, behind the ones that drain. Their buffers
+// double as the ears', which only need them on the face page.
 #define GHOST_W 104
 #define GHOST_H 104
 static eye_t s_ghost_l, s_ghost_r;
 static uint8_t s_ghost_buf_l[GHOST_W * GHOST_H] __attribute__((aligned(4)));
 static uint8_t s_ghost_buf_r[GHOST_W * GHOST_H] __attribute__((aligned(4)));
+
+_Static_assert(sizeof(s_ghost_buf_l) >= EAR_BYTES, "an ear has to fit");
 
 // A8 alpha masks the eyes are rasterised into (~21 KB each).
 static uint8_t s_eye_buf_l[EYE_CANVAS_W * EYE_CANVAS_H] __attribute__((aligned(4)));
@@ -54,6 +61,7 @@ void view_create(void) {
   eye_set_color(&s_ghost_r, COLOR_TRACK);
   eye_show(&s_ghost_l, false);
   eye_show(&s_ghost_r, false);
+  ears_create(scr, s_ghost_buf_l, s_ghost_buf_r);
   eye_create(&s_eye_l, scr, lx, y, +1.0f, s_eye_buf_l, EYE_CANVAS_W, EYE_CANVAS_H);
   eye_create(&s_eye_r, scr, rx, y, -1.0f, s_eye_buf_r, EYE_CANVAS_W, EYE_CANVAS_H);
   zzz_create(scr, FACE_CX, FACE_CY);
@@ -66,11 +74,48 @@ void view_apply_theme(void) {
   eye_set_color(&s_eye_l, t->eye);
   eye_set_color(&s_eye_r, t->eye);
   zzz_set_color(t->eye);
+  ears_set_theme(t->ears, COLOR_BG, t->eye, t->ear_inside);
   ui_set_theme(app.settings.theme);
 }
 
 static float timer_left(uint32_t now_ms) {  // 0..1
   return app.timer.total_ms ? (float)focus_timer_left_ms(&app.timer, now_ms) / app.timer.total_ms : 0.0f;
+}
+
+static int s_face_cy = FACE_CY;  // lower while the ears are out
+
+#define EARS_MOVE_MS 260
+#define CORNER_X 250
+#define CORNER_Y 48
+
+// Ears are out whenever Luca can hear its name: big ones on the face, a tiny
+// pair in the corner of the other pages.
+static void draw_ears(view_t view, const face_params_t *f, uint32_t now_ms) {
+  static float out;  // 0 tucked away, 1 out
+  static uint32_t was_ms;
+  const float step = (float)(now_ms - was_ms) / EARS_MOVE_MS;
+  was_ms = now_ms;
+  out = voice_state() == VOICE_LISTENING ? fminf(out + step, 1) : fmaxf(out - step, 0);
+  const float eased = anim_ease01(out);
+
+  const theme_t *t = &THEMES[app.settings.theme];
+  const int cy = FACE_CY + (int)(t->ear_room * eased + 0.5f);
+  if (view == VIEW_FACE && cy != s_face_cy) {
+    eye_place(&s_eye_l, FACE_CX - EYE_SOCKET_U, cy, EYE_SCALE);
+    eye_place(&s_eye_r, FACE_CX + EYE_SOCKET_U, cy, EYE_SCALE);
+  }
+  s_face_cy = cy;
+
+  const int32_t heard_ms = app.heard_ms ? (int32_t)(now_ms - app.heard_ms) : -1;
+  const bool corner = view == VIEW_CLOCK || view == VIEW_TIMER || view == VIEW_DICE;
+  if (eased < 0.03f || (view != VIEW_FACE && !corner)) {
+    ears_show(NULL, false);
+    return;
+  }
+  const ears_pose_t e = corner ? ears_in_corner(t->ears, CORNER_X, CORNER_Y, eased, heard_ms, now_ms)
+                               : ears_on_face(t->ears, FACE_CX, (float)cy, EYE_SOCKET_U, t->h * EYE_SCALE, f, eased,
+                                              heard_ms, now_ms);
+  ears_show(&e, corner);
 }
 
 void view_draw(uint32_t now_ms) {
@@ -104,6 +149,15 @@ void view_draw(uint32_t now_ms) {
     wifi_time_status_t w = wifi_time_status();
     ui_wifi_set(&w);
   }
+  if (app.set_page == SET_VOICE) {
+    const voice_state_t v = voice_state();
+    voice_ui_t show = app.settings.listen ? VOICE_UI_PAUSED : VOICE_UI_OFF;
+    if (v == VOICE_FAILED) show = VOICE_UI_FAILED;
+    if (v == VOICE_LISTENING && app.settings.listen) show = VOICE_UI_LISTENING;
+    if (show == VOICE_UI_LISTENING && app.heard_ms && now_ms - app.heard_ms < 2000) show = VOICE_UI_HEARD;
+    ui_voice_set(app.settings.listen, show);
+  }
+  draw_ears(view, &f, now_ms);
   if (view == VIEW_DICE) {
     const uint32_t age = now_ms - app.dice_t0_ms;
     die_t a = dice_pose(0, now_ms, age, app.dice[0]), b = dice_pose(1, now_ms, age, app.dice[1]);
@@ -132,8 +186,8 @@ void view_show(uint32_t now_ms) {
   const view_t view = view_current();
   gesture_consume(&app.gesture);  // a finger already down belongs to the screen it landed on
   if (!lvgl_port_lock(0)) return;
-  const int u = PLACE[view].u, cy = PLACE[view].cy;
   view_draw(now_ms);
+  const int u = PLACE[view].u, cy = view == VIEW_FACE ? s_face_cy : PLACE[view].cy;
   eye_place(&s_eye_l, FACE_CX - u, cy, PLACE[view].scale);
   eye_place(&s_eye_r, FACE_CX + u, cy, PLACE[view].scale);
   eye_show(&s_eye_l, PLACE[view].eyes);

@@ -2,3 +2,6 @@ dependencies:
   idf: ">=5.5"
   lvgl/lvgl: "~9.4.0"
   esp_lvgl_port: "~2.7.0"
+  # "Hey Luca": runs the wake word model, and turns sound into what it reads.
+  espressif/esp-tflite-micro: "~1.4.1"
+  esphome/esp-micro-speech-features: "~1.2.3"

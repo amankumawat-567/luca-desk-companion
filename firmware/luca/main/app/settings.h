@@ -17,6 +17,7 @@ typedef struct {
   uint8_t mood;        // 0 = Auto, else 1 + mood_t
   uint8_t focus_min;   // 5..90, in steps of 5
   uint8_t break_min;   // 1..30
+  uint8_t listen;      // 1: listens for its name
 } settings_t;
 
 // Loads what was saved, or defaults. NVS must be initialised.

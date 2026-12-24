@@ -8,7 +8,7 @@
   <img src="docs/images/luca.gif" alt="Luca glancing around, cheering up when patted, getting dizzy when shaken, and falling asleep" width="296">
 </p>
 
-Luca sits on your desk and drifts between moods. Pat it and it cheers up. Shake it and it gets dizzy. Leave it alone and it falls asleep. It's also a clock, a focus timer and a pair of dice, all drawn with the same two eyes.
+Luca sits on your desk and drifts between moods. Pat it, or say “Hey Luca”, and it cheers up. Shake it and it gets dizzy. Leave it alone and it falls asleep. It's also a clock, a focus timer and a pair of dice, all drawn with the same two eyes.
 
 It stays quiet unless you touch it or a timer ends, and it works without an account, an app or the cloud. Wi-Fi is optional, and only used to set the clock.
 
@@ -26,12 +26,13 @@ Luca runs on a **Cheeko Gotchi v1.2**, an ESP32-S3 board with a touch screen, sp
 | Screen | 2.01" LCD, 240 × 296, JD9853 (SPI) | The eyes; dimmed by PWM |
 | Touch | CST810 (I²C `0x15`) | Pats and swipes |
 | Speaker | ES8311 (I²C `0x18`) and amplifier | 13 short sounds, generated in code |
+| Microphones | ES7210 (I²C `0x40`) | Hearing “Hey Luca”, if you switch it on |
 | Motion | LIS2DH12 (I²C `0x19`) | Shakes |
 | Buttons | Power, + and − | Settings and volume |
 | Wi-Fi | ESP32-S3, 2.4 GHz | Setting the clock |
 | Power | USB-C, or the built-in battery | |
 
-The board's microphones, Bluetooth and extra memory (PSRAM) aren't used.
+The board's Bluetooth and extra memory (PSRAM) aren't used.
 
 <details>
 <summary><b>Pins</b></summary>
@@ -47,6 +48,7 @@ The board's microphones, Bluetooth and extra memory (PSRAM) aren't used.
 | Power button | 1 | Speaker amplifier | 4 |
 | Volume + | 40 | Volume − | 39 |
 | Charge detect | 37 | Power-off latch | 2 |
+| | | I²S data from microphones | 7 |
 
 </details>
 
@@ -63,6 +65,7 @@ Three things on the unit Luca was built on differ from the board's own notes, or
 | Do this | And Luca |
 | --- | --- |
 | Pat the screen | Cheers up and chirps. Also wakes it, or consoles it when sad |
+| Say “Hey Luca” | Wakes, looks up and is happy, without a sound (switch it on first) |
 | Shake it | Gets dizzy; on the dice page, rolls the dice |
 | Swipe sideways | Moves between dice, face, clock and timer |
 | Press the power button | Opens or closes settings |
@@ -71,9 +74,11 @@ Three things on the unit Luca was built on differ from the board's own notes, or
 
 **Focus timer.** Tap − or + to set 5 to 90 minutes, and the middle to start. The eyes drain as time passes. Tap to pause. Swipe up or down before starting to set the break instead. When time is up, tap to start the break.
 
-**Settings.** Swipe up and down for brightness, mood, theme, time, date and Wi-Fi. Luca picks its own moods until you choose one. The three themes, Lucky, Cream and Sky, each have their own eye shape.
+**Settings.** Swipe up and down for brightness, mood, theme, time, date, Wi-Fi and voice. Luca picks its own moods until you choose one. The three themes, Lucky, Cream and Sky, each have their own eye shape.
 
-**Setting the clock by Wi-Fi.** Tap the last settings page and scan the code with your phone. Pick your network on the page that opens, and type its password. Luca then checks the time at start-up and once a day, with Wi-Fi off in between. The password is stored on the device unencrypted. The board has no battery-backed clock, so without Wi-Fi the time needs setting again after a full power-off.
+**Hey Luca.** Off until you switch it on, on the Voice page in settings. Luca grows a pair of ears while it can hear its name. The listening happens on the device: no sound is saved or sent, and when it's off the microphones aren't read at all. It uses more power, so it works best plugged in. To teach it another name, see [`wakeword`](wakeword/).
+
+**Setting the clock by Wi-Fi.** Tap the Wi-Fi settings page and scan the code with your phone. Pick your network on the page that opens, and type its password. Luca then checks the time at start-up and once a day, with Wi-Fi off in between. The password is stored on the device unencrypted. The board has no battery-backed clock, so without Wi-Fi the time needs setting again after a full power-off.
 
 ## Building it
 
@@ -104,6 +109,7 @@ The code is in [`firmware/luca/main`](firmware/luca/main/), one folder per subje
 | `sound` | Sounds, as lists of notes |
 | `time` | Clock, focus timer and Wi-Fi time |
 | `ui` | Text, settings pages and colours |
+| `voice` | Listening for its name |
 
 ## Contributing
 
@@ -120,7 +126,8 @@ firmware/luca/host_test/run.sh
 - The board support started from the open-source [Cheeko Gotchi SDK](https://github.com/ALTIO-AI-PRIVATE-LIMITED/cheeko-gotchi) by ALTIO AI. Its display driver and hardware test are included here; Luca doesn't use its app framework.
 - Inspired by [Deskimon](https://creative-chance.com/) by Creative Chance. Luca is a separate project, with its own code, eyes and sounds.
 - Graphics by [LVGL](https://lvgl.io/); lettering in [Montserrat](https://github.com/JulietaUla/Montserrat).
+- “Hey Luca” is trained with [microWakeWord](https://github.com/OHF-Voice/micro-wake-word) by Kevin Ahrendt, and runs on TensorFlow Lite Micro.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE), except the “Hey Luca” model, `hey_luca.tflite`: it was trained on CC BY-NC data and is [for non-commercial use only](firmware/luca/main/voice/README.md).

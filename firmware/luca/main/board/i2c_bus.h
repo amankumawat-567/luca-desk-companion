@@ -1,5 +1,5 @@
-// The I2C bus shared by the touch panel, the speaker codec and the
-// accelerometer.
+// The I2C bus shared by the touch panel, the speaker codec, the
+// microphones' chip and the accelerometer.
 #pragma once
 
 #include <stdbool.h>

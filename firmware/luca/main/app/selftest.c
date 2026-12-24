@@ -1,6 +1,7 @@
 // Runs reactions and pages from a script, to measure the frame rate in each
 // and check saving without anyone touching the device. LUCA_SELFTEST picks
-// where to start: 1 reactions and settings, 2 timer, 3 clock, 4 Wi-Fi, 5 dice.
+// where to start: 1 reactions and settings, 2 timer, 3 clock, 4 Wi-Fi, 5 dice,
+// 6 listening.
 #ifdef LUCA_SELFTEST
 
 #include "app/app.h"
@@ -23,6 +24,7 @@ void selftest_tick(uint32_t now_ms) {
   }
 
   static uint32_t st_next = 4000, st_n = LUCA_SELFTEST == 2 ? 11 : (LUCA_SELFTEST > 2 ? LUCA_SELFTEST * 10 - 10 : 0);
+  static uint8_t st_listen;
   static int st_brightness = -1;  // put back afterwards
   if (st_brightness < 0) st_brightness = app.settings.brightness;
   if (now_ms >= st_next) {
@@ -58,6 +60,15 @@ void selftest_tick(uint32_t now_ms) {
       case 44: view_go_to(PAGE_FACE, now_ms); break;
       case 30: settings_open(SET_WIFI, now_ms); wifi_time_start_setup(); break;
       case 36: settings_open(SET_NONE, now_ms); break;
+      case 50: st_listen = app.settings.listen; settings_open(SET_VOICE, now_ms); break;
+      case 51: app.settings.listen = 1; break;
+      case 53: settings_open(SET_NONE, now_ms); break;
+      case 54: react_to_name(now_ms); break;
+      case 55: react_to_pat(now_ms); break;
+      case 57: settings_open(SET_WIFI, now_ms); break;
+      case 58: wifi_time_start_setup(); break;
+      case 60: settings_open(SET_NONE, now_ms); break;
+      case 63: app.settings.listen = st_listen; break;
       default: break;
     }
   }

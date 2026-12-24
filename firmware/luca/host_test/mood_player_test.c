@@ -73,6 +73,19 @@ int main(void) {
   t = run(&mp, t, 200);
   CHECK(mp.current.zzz == 0.0f);  // no "Z"s once woken
 
+  // Its name wakes it, and it looks up, happy, for 2s.
+  mood_player_init(&mp, 0);
+  t = run(&mp, 0, 600002);
+  mood_player_name(&mp, t);
+  t = run(&mp, t, 1000);
+  CHECK(mp.shown_layer == LAYER_HAPPY && mp.playing == MOOD_IDLE && mp.current.l.cheek > 0.99f);
+  CHECK(mp.current.l.gy < -4.5f && mp.current.l.gy > -11.0f);
+  t = run(&mp, t, 1400);
+  CHECK(mp.shown_layer == LAYER_BACKGROUND && !mp.looking_up);
+  mood_player_pat(&mp, t);
+  t = run(&mp, t, 1000);
+  CHECK(!mp.looking_up);  // a pat doesn't look up
+
   // Sad never lasts 30s; hammer random moods, pats and shakes at 1ms steps
   // and look for any discontinuity.
   mood_player_init(&mp, 0);
@@ -85,6 +98,7 @@ int main(void) {
       int r = rand() % 3000;
       if (r < 2) mood_player_pat(&mp, t);
       else if (r == 4) mood_player_press(&mp, t);
+      else if (r == 6) mood_player_name(&mp, t);
       else if (r == 5) mood_player_press_cancel(&mp);
       else if (r == 2) mood_player_shake(&mp, t);
       else if (r == 3) {

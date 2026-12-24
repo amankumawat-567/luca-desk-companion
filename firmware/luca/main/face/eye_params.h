@@ -2,8 +2,10 @@
 // the same rounded shape under different numbers; there are no pictures.
 //
 // Sizes are in "eye units": an eye at rest is 36 wide and 44 tall. On screen
-// one unit is EYE_SCALE pixels (eye_model.h). No LVGL dependency.
+// one unit is EYE_SCALE pixels below. No LVGL dependency.
 #pragma once
+
+#define EYE_SCALE 2.0f  // px per eye unit, at full size
 
 typedef struct {
   float gx, gy;  // eye-centre offset from its socket (+ = right / down, as viewed)

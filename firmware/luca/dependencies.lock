@@ -1,4 +1,38 @@
 dependencies:
+  esphome/esp-micro-speech-features:
+    component_hash: 2b720b4ed49fa9df14b24f35fd3ec8a012eddde1c8dd4709448e36a581eebd3e
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=4.4'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.2.3
+  espressif/esp-nn:
+    component_hash: 8fbf80c68542745b9fe5b83f50f10c724b319fbb1e06becb78be7810ef54952a
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.1'
+    source:
+      registry_url: https://components.espressif.com
+      type: service
+    version: 1.6.0
+  espressif/esp-tflite-micro:
+    component_hash: 32d270adbc2b824c37c913e0ffc08f2ff965871cd403ab2be001e809e2069f41
+    dependencies:
+    - name: espressif/esp-nn
+      registry_url: https://components.espressif.com
+      require: private
+      version: ^1.5.0
+    - name: idf
+      require: private
+      version: '>=5.1'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.4.4
   espressif/esp_lvgl_port:
     component_hash: b6360960f47b6776462e7092861b3ea66477ffb762a01baa0aecbb3d74cd50f4
     dependencies:
@@ -25,9 +59,11 @@ dependencies:
       type: service
     version: 9.4.0
 direct_dependencies:
+- esphome/esp-micro-speech-features
+- espressif/esp-tflite-micro
 - espressif/esp_lvgl_port
 - idf
 - lvgl/lvgl
-manifest_hash: b9f8365a1e24f30de2a0981c9b5bab571131a8497b997d5de90b87143f212e57
+manifest_hash: fc438fc0c96707d5ba1917eb61b31783debbd7bdfa2a4d4f760c70644183a8f0
 target: esp32s3
 version: 2.0.0

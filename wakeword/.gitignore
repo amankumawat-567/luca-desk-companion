@@ -1,0 +1,6 @@
+# Downloads, generated speech and training runs: several GB, rebuilt by the scripts.
+/.venv/
+/tools/
+/data/
+/runs/
+__pycache__/
