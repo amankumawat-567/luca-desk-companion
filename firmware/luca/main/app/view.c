@@ -181,7 +181,7 @@ void view_draw(uint32_t now_ms) {
   ui_stopwatch(view == VIEW_STOPWATCH ? app_stopwatch_ms() : -1, app.stopwatch.running);
   ui_sorry(view == VIEW_SORRY ? talking_sorry() : NULL);
   static const char *const HINTS[] = {[PLAYING_NONE] = "", [PLAYING_OPENING] = "Opening", [PLAYING_ON] = "Tap to pause",
-                                      [PLAYING_PAUSED] = "Paused. Tap to play", [PLAYING_LOST] = "Looking for another"};
+                                      [PLAYING_PAUSED] = "Paused. Tap to play", [PLAYING_LOST] = "One moment"};
   ui_music(view == VIEW_MUSIC ? playing_title() : NULL, HINTS[playing()]);
   if (app.set_page == SET_QUIET) ui_quiet_set(app.settings.quiet);
   draw_ears(view, &f, now_ms);

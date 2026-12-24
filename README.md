@@ -88,7 +88,10 @@ Three things on the unit Luca was built on differ from the board's own notes, or
 
 **Hey Luca.** Off until you choose Name or Talk on the Voice page in settings. Luca grows a pair of ears while it can hear its name. With Name, Luca looks up when you call it. All the listening happens on the device: no sound is saved or sent, and when it's off the microphones aren't read at all. It uses more power, so it works best plugged in. To teach it another name, see [`wakeword`](wakeword/).
 
-**Music.** Ask for a kind of music or a radio station: "Play some jazz", "Put on BBC World Service", "Another station", "Stop the music". The music page opens and Luca nods to the beat. Tap that page, or pat its face, to pause; tap the page to go on. It goes silent while Luca listens to you, and an alarm pauses it. The stations are free and come from [radio-browser.info](https://www.radio-browser.info). Songs by name are not there yet.
+**Music.** Ask for a song, an artist, an album or a film, and more like it follows; or for a kind of music or a radio station. "Play Tum Hi Ho", "Something by Coldplay", "Some jazz radio", "Next", "Stop the music". The music page opens and Luca nods to the beat. Tap that page, or pat its face, to pause; tap the page to go on. It goes silent while Luca listens to you, and an alarm pauses it. The stations are free and come from [radio-browser.info](https://www.radio-browser.info). Songs need an optional part of the helper, `microytmusic`; see [helper/README.md](helper/README.md#songs).
+
+> [!WARNING]
+> **`microytmusic` is for personal use only.** It streams from YouTube Music without permission from YouTube, which is against its terms of service, and the songs belong to their owners. Don't use it commercially, don't offer it to other people as a service, and don't use it to keep or share copies. You use it at your own risk. It is optional: without it, Luca plays radio.
 
 **Talking.** With Talk, Luca answers. Say "Hey Luca" and carry on: ask it something, or tell it to set a timer, an alarm, the stopwatch, the brightness, the volume or the theme, or to roll the dice. The screen goes to the page where it happened. "Cancel" takes back the last change. Tap to stop it speaking, swipe to end the chat; it also ends after 8 seconds of quiet. If something needs your yes, the question shows on screen.
 

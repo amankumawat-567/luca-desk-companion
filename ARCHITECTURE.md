@@ -2,7 +2,7 @@
 
 How Luca is put together: the device you can hold, and the helper that will let it talk.
 
-**Read this first:** the device is built, and it talks through the part of the helper that holds a conversation, which runs on a computer on your own network or on Render, and it remembers between chats. It plays radio stations; chosen songs and connected apps are still to come. Each part below is marked **Built** or **Planned**. What Luca should do, and why, is in the product requirements; the helper's endpoints are in [docs/helper-api.md](docs/helper-api.md).
+**Read this first:** the device is built, and it talks through the part of the helper that holds a conversation, which runs on a computer on your own network or on Render, and it remembers between chats. It plays songs and radio stations; connected apps are still to come. Each part below is marked **Built** or **Planned**. What Luca should do, and why, is in the product requirements; the helper's endpoints are in [docs/helper-api.md](docs/helper-api.md).
 
 ## 1. Project structure
 
@@ -149,7 +149,7 @@ After a restart, steps that only read run again. A step that changes something, 
 
 ### Flow: playing music
 
-The radio half is built (`app/music`): the `music` tool looks up stations, tries up to ten of them at once and keeps those that really send sound, and Luca opens the best. If it fails, or drops out later, the next one takes over, up to three in a row. The song half is planned.
+The radio half is built (`app/music`): the `music` tool looks up stations, tries up to ten of them at once and keeps those that really send sound, and Luca opens the best. If it fails, or drops out later, the next one takes over, up to three in a row. Songs are built too, except playlists: the queue is in `app/music/dj.py`, signed links in `app/music/songs.py`. Two dead songs in a row end in a station.
 
 ```mermaid
 flowchart TD
@@ -170,7 +170,7 @@ flowchart TD
 
 ### 3.1 Frontend: Luca, the device
 
-**Built:** face, touch, sounds, themes, clock, alarms, focus timer, stopwatch, dice and coin, mood model, quiet mode, Wi-Fi setup, wake word, talking, radio. **Planned:** songs.
+**Built:** face, touch, sounds, themes, clock, alarms, focus timer, stopwatch, dice and coin, mood model, quiet mode, Wi-Fi setup, wake word, talking, songs and radio. **Planned:** the next songs page.
 
 **Technologies:** C, ESP-IDF 5.5, FreeRTOS, LVGL 9.4, TensorFlow Lite Micro. **Deployment:** flashed over USB. One 4 MB app partition of 16 MB flash; no over-the-air updates yet.
 
@@ -242,7 +242,7 @@ One conversation, from the wake word until 8 s of quiet or 15 min.
 - After 1 s without an answer, the session turns on the thinking face by itself.
 - When you talk over Luca, the session drops the rest of its speech and tells Luca to go quiet.
 
-#### Gate and tools (`app/gate`, `app/tools`): Gate and core tools built; `music` plays radio only; `find` only answers "not yet"
+#### Gate and tools (`app/gate`, `app/tools`): Gate and core tools built; `find` only answers "not yet"
 
 Every tool, wherever it comes from, is one record: name, description, phrases people say, inputs, risk, time limit, and what runs it.
 
@@ -263,7 +263,7 @@ Every tool, wherever it comes from, is one record: name, description, phrases pe
 
 For work over 5 s. A Groq model writes and updates the steps; code runs them, sets their status and enforces limits: 2 jobs, 8 steps each, 60 s a step, 5 min a job. Steps list what they `need`, and any that need nothing more run together. The voice model sees one line per job.
 
-#### microytmusic (`helper/microytmusic`): Planned
+#### microytmusic (`helper/microytmusic`): Search, albums, similar songs and streaming built
 
 A small YouTube Music service in a package of its own. It has no idea what Luca is, so it can be tested alone, or moved to a computer at home if YouTube blocks Render.
 

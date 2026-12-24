@@ -5,7 +5,7 @@ import httpx
 import pytest
 
 from app.device.messages import FromHelper, MusicControl, MusicEvent, MusicPlay
-from app.music.dj import Dj
+from app.music.dj import Dj, MusicFailed
 from app.music.radio import Radio, RadioFailed, Station, rank, title
 
 
@@ -130,7 +130,7 @@ async def test_a_dead_station_is_skipped() -> None:
 async def test_it_gives_up_after_three_and_tells_luca() -> None:
     dj = Dj(FakeRadio())
     luca = FakeLuca(dj, broken="a b c d")
-    with pytest.raises(RadioFailed):
+    with pytest.raises(MusicFailed):
         await dj.play("a b c d", "style", luca.send)
     assert luca.sent == ["a", "b", "c", "stop"]
 
@@ -138,7 +138,7 @@ async def test_it_gives_up_after_three_and_tells_luca() -> None:
 async def test_no_word_from_luca_counts_as_failed() -> None:
     dj = Dj(FakeRadio(), start_within=0.02)
     luca = FakeLuca(dj, silent=True)
-    with pytest.raises(RadioFailed):
+    with pytest.raises(MusicFailed):
         await dj.play("a", "style", luca.send)
 
 

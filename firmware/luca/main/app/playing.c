@@ -26,13 +26,16 @@ static struct {
   bool asked;         // the link is being opened; until then it waits for Wi-Fi
   char id[72], title[64];
   char *url;
-  bool is_new;  // asked for in a chat, and not heard yet
+  bool is_new;  // you asked for it, and have not heard it yet
   uint32_t since_ms;  // when this phase, or the wait in it, began
   uint32_t heard_ms, beat_ms;
+  bool is_song;
+  uint32_t from_ms;   // where in the song the link starts
 } s;
 
 playing_t playing(void) { return s.phase; }
 const char *playing_title(void) { return s.title; }
+bool playing_is_song(void) { return s.is_song && s.phase != PLAYING_NONE; }
 bool playing_needs_wifi(void) { return s.phase != PLAYING_NONE && s.phase != PLAYING_PAUSED; }
 
 static void phase(playing_t p, uint32_t now_ms) {
@@ -41,13 +44,17 @@ static void phase(playing_t p, uint32_t now_ms) {
   mood_player_music(&app.mood, p == PLAYING_ON, now_ms);
 }
 
+static uint32_t place_ms(void) {  // in the song
+  return s.is_song ? s.from_ms + (s.phase == PLAYING_ON ? speaker_music_ms() : 0) : 0;
+}
+
 static void tell(const char *what) {
   if (!s.id[0]) return;
   cJSON *m = cJSON_CreateObject();
   cJSON_AddStringToObject(m, "type", "music.event");
   cJSON_AddStringToObject(m, "name", what);
   cJSON_AddStringToObject(m, "track_id", s.id);
-  cJSON_AddNumberToObject(m, "at", 0);  // a station has no place in it
+  cJSON_AddNumberToObject(m, "at", place_ms() / 1000);
   talking_tell(m);
 }
 
@@ -66,7 +73,7 @@ static void open_soon(uint32_t now_ms) {
   phase(PLAYING_OPENING, now_ms);
 }
 
-bool playing_start(const char *id, const char *title, const char *url, uint32_t now_ms) {
+bool playing_start(const char *id, const char *title, const char *url, bool is_song, uint32_t now_ms) {
   const size_t length = strlen(url);
   if (length >= URL_MAX || (strncmp(url, "http://", 7) && strncmp(url, "https://", 8))) return false;
   if (!id[0] || strlen(id) >= sizeof(s.id)) return false;
@@ -82,15 +89,19 @@ bool playing_start(const char *id, const char *title, const char *url, uint32_t 
   }
   s.title[n] = 0;
   if (!n) strcpy(s.title, "Music");
-  s.is_new = talking();
+  s.is_new = talking() || s.phase == PLAYING_NONE;
+  s.is_song = is_song;
+  s.from_ms = 0;
   open_soon(now_ms);
   return true;
 }
 
-// Radio goes on without you, so a pause closes the station and opens it again.
+// A pause closes the link, and going on opens it again: a station where it is
+// by then, a song where you left it.
 bool playing_pause(uint32_t now_ms) {
   if (s.phase == PLAYING_NONE) return false;
   if (s.phase == PLAYING_PAUSED) return true;
+  s.from_ms = place_ms();
   music_stop();
   phase(PLAYING_PAUSED, now_ms);
   tell("paused");
@@ -111,6 +122,7 @@ bool playing_stop(uint32_t now_ms) {
 }
 
 static void lost(uint32_t now_ms) {
+  s.from_ms = place_ms();
   music_stop();
   if (!wifi_joined()) {
     ESP_LOGW(TAG, "waiting for Wi-Fi");
@@ -140,7 +152,9 @@ void playing_tick(uint32_t now_ms) {
         if (wifi_joined()) {
           s.asked = true;
           s.since_ms = now_ms;
-          if (!music_play(s.url)) lost(now_ms);
+          static char url[URL_MAX + 16];
+          snprintf(url, sizeof(url), s.from_ms ? "%s&at=%lu" : "%s", s.url, (unsigned long)(s.from_ms / 1000));
+          if (!music_play(url)) lost(now_ms);
         } else if (age > WIFI_MS) {
           over(now_ms);
         }
@@ -160,7 +174,12 @@ void playing_tick(uint32_t now_ms) {
       break;
     case PLAYING_ON:
       if (speaker_music_flowing()) s.heard_ms = now_ms;
-      if (gone || now_ms - s.heard_ms > SILENT_MS) {
+      if (s.is_song && state == MUSIC_ENDED) {
+        if (speaker_music_flowing()) break;  // the last seconds
+        tell("ended");
+        music_stop();
+        phase(PLAYING_LOST, now_ms);
+      } else if (gone || now_ms - s.heard_ms > SILENT_MS) {
         lost(now_ms);
       } else if (now_ms - s.beat_ms >= BEAT_EVERY_MS) {
         s.beat_ms = now_ms;

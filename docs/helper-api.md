@@ -1,6 +1,6 @@
 # Helper API
 
-**Partly built.** The socket, the health checks, `/v1/status`, and settings and memory work; the rest is planned. So are the messages `event`, `job` and `chime`. `music.*` works for radio stations. What Luca's helper offers: one socket for Luca, and a small HTTP API for its owner. How it fits together is in [ARCHITECTURE.md](../ARCHITECTURE.md).
+**Partly built.** The socket, the health checks, `/v1/status`, and settings and memory work; the rest is planned. So are the messages `event`, `job` and `chime`. `music.*` works. Of the music addresses, `player/play` with a `query` and a `kind`, `player/{action}` without `previous`, and `stream` are built. What Luca's helper offers: one socket for Luca, and a small HTTP API for its owner. How it fits together is in [ARCHITECTURE.md](../ARCHITECTURE.md).
 
 - Base address: `https://<your-helper>.onrender.com`
 - Everything is under `/v1`, except the health checks.

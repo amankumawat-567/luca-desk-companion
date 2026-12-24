@@ -121,7 +121,8 @@ typedef enum { PLAYING_NONE, PLAYING_OPENING, PLAYING_ON, PLAYING_PAUSED, PLAYIN
 playing_t playing(void);
 const char *playing_title(void);
 bool playing_needs_wifi(void);
-bool playing_start(const char *id, const char *title, const char *url, uint32_t now_ms);
+bool playing_is_song(void);  // it has a beginning and an end, unlike a station
+bool playing_start(const char *id, const char *title, const char *url, bool is_song, uint32_t now_ms);
 bool playing_pause(uint32_t now_ms);  // false if there is no music
 bool playing_resume(uint32_t now_ms);
 bool playing_stop(uint32_t now_ms);

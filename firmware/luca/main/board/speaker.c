@@ -32,7 +32,8 @@ static TaskHandle_t s_task;
 #define MUSIC_FIRST (48000 * 4)      // in hand before it starts, unless that takes too long
 #define MUSIC_WAIT_MS 2500
 static StreamBufferHandle_t s_music;
-static volatile bool s_music_on, s_music_ending, s_music_dry, s_music_fed, s_hush, s_flowing;
+static volatile bool s_music_on, s_music_ending, s_music_dry, s_music_fed, s_hush, s_hold, s_flowing;
+static volatile uint32_t s_music_pieces;  // of 4ms, that came out
 static beat_t s_beat;
 static volatile uint32_t s_gaps;
 static volatile TickType_t s_music_since;
@@ -132,7 +133,7 @@ bool speaker_music(bool on) {
   if (!s_task) return false;
   s_music_ending = s_music_dry = s_music_fed = false;
   s_music_since = xTaskGetTickCount();
-  if (on) s_beat.hops = 0;
+  if (on) s_beat.hops = s_music_pieces = 0;
   s_music_on = on;
   xTaskNotifyGive(s_task);
   return true;
@@ -140,6 +141,8 @@ bool speaker_music(bool on) {
 
 void speaker_music_end(void) { s_music_ending = true; }
 void speaker_music_hush(bool on) { s_hush = on; }
+void speaker_music_hold(bool on) { s_hold = on; }
+uint32_t speaker_music_ms(void) { return s_music_pieces * (MIX_FRAMES * 1000 / 48000); }
 bool speaker_music_flowing(void) { return s_flowing; }
 bool speaker_music_beat(float *beat_ms, float *ago_ms) { return beat_find(&s_beat, beat_ms, ago_ms); }
 uint32_t speaker_music_gaps(void) { return s_gaps; }
@@ -214,7 +217,7 @@ static bool next_voice(int16_t out[MIX_VOICE]) {
 }
 
 // The next 4ms of music. False when there is none.
-static bool next_music(int16_t out[MIX_FRAMES * 2]) {
+static bool next_music(int16_t out[MIX_FRAMES * 2], bool *held) {
   static bool flowing;
   static TickType_t dry_at, filling_since;
   static bool filling;
@@ -242,6 +245,10 @@ static bool next_music(int16_t out[MIX_FRAMES * 2]) {
     ESP_LOGW(TAG, "music stopped for %lums, %lums into the song", (unsigned long)pdTICKS_TO_MS(xTaskGetTickCount() - dry_at),
              (unsigned long)pdTICKS_TO_MS(dry_at - s_music_since));
   }
+  if (s_hold) {
+    *held = true;
+    return false;
+  }
   s_music_dry = filling = false;
   flowing = true;
   return xStreamBufferReceive(s_music, out, want, 0) == want;
@@ -262,7 +269,11 @@ static void speaker_task(void *arg) {
     if (next_sound(sound, &loudness)) in.sound = sound;
     if (loudness > 0) in.sound_gain = loudness;
     if (next_voice(voice)) in.voice = voice;
-    if ((s_flowing = next_music(music))) {
+    bool held = false;
+    const bool has_music = next_music(music, &held);
+    s_flowing = has_music || held;
+    if (has_music) {
+      s_music_pieces++;
       in.music = music;
       beat_hear(&s_beat, music, MIX_FRAMES);
     }

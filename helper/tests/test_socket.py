@@ -105,6 +105,19 @@ async def test_a_timer_by_voice(start: Start) -> None:
         assert types(luca) == ["welcome", "session.ready", "tool.call", "voice.start", "voice.end"]
 
 
+async def test_the_owner_plays_music(start: Start) -> None:
+    async with start(radio=OneStation()) as helper, owner(helper) as web:
+        jazz = {"query": "jazz", "kind": "style"}
+        assert (await web.post("/v1/music/player/play", json=jazz)).json()["error"]["code"] == "luca_offline"
+        async with helper.luca() as luca:
+            await until(lambda: "welcome" in types(luca))
+            assert (await web.post("/v1/music/player/play", json=jazz)).json() == {"title": "jazz FM"}
+            assert (await web.post("/v1/music/player/stop")).json() == {"ok": True}
+            await until(lambda: "music.control" in types(luca))
+        web.headers.pop("authorization")
+        assert (await web.post("/v1/music/player/stop")).status_code == 401
+
+
 class OneStation(Radio):
     async def find(self, query: str, kind: Any) -> list[Station]:
         return [Station("r1", f"{query} FM", "http://r1.example/live")]

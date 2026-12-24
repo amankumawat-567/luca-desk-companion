@@ -84,3 +84,17 @@ tests/postgres.sh stop
 ```
 
 The tests need no network and no keys. `tests/test_attacks.py` tries to get something done without your yes; add to it whenever you touch `app/gate`.
+
+## Songs
+
+> [!WARNING]
+> **`microytmusic` is for personal use only.** It streams from YouTube Music without permission from YouTube, which is against its terms of service, and the songs belong to their owners. Don't use it commercially, don't offer it to other people as a service, and don't use it to keep or share copies. You use it at your own risk. It is optional: without it, Luca plays radio.
+
+Radio works by itself. For songs by name, install the optional part, and the two programs it needs:
+
+```sh
+brew install ffmpeg deno
+uv sync --group songs
+```
+
+It finds songs on YouTube Music and passes their sound on without converting it, about 22 MB an hour. It uses no account and no cookies. YouTube may refuse at any time; then Luca goes over to radio.

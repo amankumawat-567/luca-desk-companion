@@ -7,21 +7,23 @@ import os
 from collections.abc import AsyncIterator, Coroutine
 from contextlib import asynccontextmanager
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 import uvicorn
-from fastapi import Depends, FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
+from pydantic import BaseModel, Field
 
 from app.auth import SignIn
 from app.choices import Choices
 from app.device.link import LucaLink
-from app.device.messages import PROTOCOL, BadMessage, Hello, MusicEvent, Welcome, read_from_luca
+from app.device.messages import PROTOCOL, BadMessage, Hello, MusicControl, MusicEvent, Welcome, read_from_luca
 from app.gate.gate import Gate
 from app.memory.memory import Brain, Memory
-from app.music.dj import Dj
+from app.music.dj import Dj, Kind, MusicFailed
 from app.music.radio import Radio
+from app.music.songs import Songs, installed
 from app.owner import Owner, Refused, routes
 from app.second_brain import SecondBrain
 from app.session.conversation import Conversation, Limits
@@ -49,6 +51,11 @@ def open_store(settings: Settings) -> Store:
     return SqliteStore(settings.data_file)
 
 
+class PlayThis(BaseModel):
+    query: str = Field(min_length=1, max_length=100)
+    kind: Kind = "song"
+
+
 def core_tools(settings: Settings, memory: Memory, dj: Dj) -> list[Tool[Any]]:
     tools = [*CORE, music(dj), forget_everything(memory)]
     if settings.web_search == "tavily" and settings.tavily_api_key:
@@ -66,6 +73,7 @@ def create_app(
     hello_within: float = HELLO_WITHIN_S,
     brain: Brain | None = None,
     radio: Radio | None = None,
+    songs: Any = None,
 ) -> FastAPI:
     store = open_store(settings)
     if brain is None and settings.groq_api_key:
@@ -75,7 +83,9 @@ def create_app(
         )
     memory = Memory(store, brain)
     owner = Owner(Choices.at_first(settings), store, memory)
-    dj = Dj(radio or Radio())
+    song_service = songs or installed()
+    all_songs = Songs(store, settings.device_token.get_secret_value(), song_service) if song_service else None
+    dj = Dj(radio or Radio(), all_songs)
     open_live = open_live or google_live(settings, lambda: owner.choices.voice)
     tools = core_tools(settings, memory, dj) if tools is None else tools
     limits = limits or Limits()
@@ -175,6 +185,34 @@ def create_app(
 
     app.include_router(routes(owner, memory, store, signed_in))
 
+    @app.post("/v1/music/player/play", dependencies=[Depends(signed_in)])
+    async def play(what: PlayThis) -> dict[str, str]:
+        if luca is None:
+            raise Refused(409, "luca_offline", "Luca is not connected.", True)
+        try:
+            return {"title": await dj.play(what.query, what.kind, luca.send)}
+        except MusicFailed as e:
+            raise Refused(502, "music_failed", str(e), True) from e
+
+    @app.post("/v1/music/player/{action}", dependencies=[Depends(signed_in)])
+    async def player(action: Literal["pause", "resume", "stop", "next"]) -> dict[str, bool]:
+        if luca is None:
+            raise Refused(409, "luca_offline", "Luca is not connected.", True)
+        if action == "next":
+            try:
+                await dj.next(luca.send)
+            except MusicFailed as e:
+                raise Refused(502, "music_failed", str(e), True) from e
+        else:
+            await luca.send(MusicControl(action=action))
+        return {"ok": True}
+
+    @app.get("/v1/music/stream/{id}.aac")
+    async def stream(id: str, expires: int, sig: str, at: float = Query(0, ge=0, le=7200)) -> Response:
+        if all_songs is None or not all_songs.signed(id, expires, sig):
+            raise Refused(403, "bad_link", "That link is not right, or too old.")
+        return StreamingResponse(all_songs.stream(id, at), media_type="audio/aac")
+
     @app.websocket("/v1/device")
     async def device(socket: WebSocket) -> None:
         nonlocal luca
@@ -203,8 +241,10 @@ def create_app(
         link = LucaLink(socket, hello.state, store, new_conversation, ended)
 
         async def on_music(event: MusicEvent) -> None:
-            await dj.heard(event, link.send)
+            meanwhile(dj.heard(event, link.send))  # it may take a while, and Luca has more to say
 
+        secure = socket.url.scheme == "wss" or socket.headers.get("x-forwarded-proto") == "https"
+        dj.base = f"{'https' if secure else 'http'}://{socket.headers.get('host', '')}"
         link.on_music = on_music
         old, luca = luca, link
         if old:

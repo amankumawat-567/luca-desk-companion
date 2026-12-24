@@ -343,7 +343,7 @@ static void problem(const cJSON *m, uint32_t now_ms) {
 static void music(const cJSON *m, uint32_t now_ms) {
   if (!strcmp(text_in(m, "type"), "music.play")) {
     const cJSON *track = cJSON_GetObjectItemCaseSensitive(m, "track");
-    if (!playing_start(text_in(track, "track_id"), text_in(track, "title"), text_in(m, "url"), now_ms)) ESP_LOGW(TAG, "no use for that link");
+    if (!playing_start(text_in(track, "track_id"), text_in(track, "title"), text_in(m, "url"), !strcmp(text_in(track, "source"), "youtube"), now_ms)) ESP_LOGW(TAG, "no use for that link");
     return;
   }
   const char *action = text_in(m, "action");
@@ -474,6 +474,7 @@ void talking_tick(uint32_t now_ms) {
   if (talking() && (alarm_is_ringing() || app.alert)) talking_stop("alarm", now_ms);
   connect(now_ms);
   speaker_music_hush(talking());  // or it would hear the singer, not you
+  speaker_music_hold(talking() && playing_is_song());  // a station goes on without you
 
   char *text;
   for (int i = 0; i < MESSAGES_AT_ONCE && (text = link_take()); i++) {

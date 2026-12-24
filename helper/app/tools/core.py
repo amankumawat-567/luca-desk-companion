@@ -7,8 +7,7 @@ from pydantic import Field
 
 from app.device.messages import MoodNudge, ShowFace
 from app.memory.memory import Memory
-from app.music.dj import Dj
-from app.music.radio import RadioFailed
+from app.music.dj import Dj, MusicFailed
 from app.store.base import StoreFailed
 from app.tools.base import Args, Around, NoArgs, Risk, Tool, ToolFailed
 
@@ -218,12 +217,13 @@ def tavily_search(key: str) -> Tool[SearchArgs]:
 class MusicArgs(Args):
     action: Literal["play", "pause", "resume", "next", "stop"]
     query: str = Field(
-        default="", max_length=100, description="For play: the station or the style, in English letters"
+        default="", max_length=100, description="For play: what to look for, in English letters"
     )
-    kind: Literal["station", "style", "song"] = Field(
+    kind: Literal["station", "style", "song", "artist", "album"] = Field(
         default="style",
-        description="For play: station if one was named, style for a genre, mood or language, "
-        "song for one song, album or artist",
+        description="For play. song: one song by name, and its artist if known; songs like it follow. "
+        "artist: songs by them. album: a film's or band's album. station: a radio station by name. "
+        "style: radio with a genre, mood or language, when no song, artist or album was named",
     )
 
 
@@ -237,26 +237,24 @@ def music(dj: Dj) -> Tool[MusicArgs]:
         try:
             if args.action == "next":
                 playing = await dj.next(around.send)
-            elif args.kind == "song":
-                raise ToolFailed(
-                    "Luca can only play radio stations so far, not chosen songs. Say so, and offer a "
-                    "station with that kind of music."
-                )
             else:
                 playing = await dj.play(args.query.strip() or "pop", args.kind, around.send)
-        except RadioFailed as e:
+        except MusicFailed as e:
             raise ToolFailed(str(e)) from e
         around.end_soon()
         return f"Playing now: {playing}. Say so in a few words, and nothing else: the music waits for you."
 
     return Tool(
         "music",
-        "Plays internet radio on Luca, and controls it. For anything to listen to, such as a style, "
-        "a mood, a language or a station. Pick something yourself if the user leaves it open.",
+        "Plays songs and internet radio on Luca, and controls them. For anything to listen to. "
+        "Pick something yourself if the user leaves it open."
+        if dj.has_songs
+        else "Plays internet radio on Luca, and controls it. For anything to listen to, such as a style, "
+        "a mood, a language or a station. Songs by name do not work yet: say so and offer a station.",
         MusicArgs,
         run,
         Risk.READ,
-        25,
+        40,
     )
 
 
