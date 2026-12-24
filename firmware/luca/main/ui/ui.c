@@ -4,7 +4,16 @@
 #include "face/eye_draw.h"
 #include "face/mood_player.h"
 #include "ui/theme.h"
+#include "ui/ui_parts.h"
 #include "voice/wake_word.h"
+
+// Drawn once, so slow memory will do.
+#ifdef ESP_PLATFORM
+#include "esp_attr.h"
+#define OUTSIDE_RAM EXT_RAM_BSS_ATTR
+#else
+#define OUTSIDE_RAM
+#endif
 
 // Brightness
 #define SLIDER_X 38
@@ -41,7 +50,7 @@ static lv_obj_t *s_page[SET_COUNT];
 static lv_obj_t *s_dots, *s_dot[SET_COUNT];
 static lv_obj_t *s_slider, *s_percent, *s_power_icon, *s_power;
 static lv_obj_t *s_tile[TILE_COUNT], *s_mini[TILE_COUNT], *s_auto;
-static uint8_t s_mini_buf[TILE_COUNT][MINI_W * MINI_H] __attribute__((aligned(4)));
+OUTSIDE_RAM static uint8_t s_mini_buf[TILE_COUNT][MINI_W * MINI_H] __attribute__((aligned(4)));
 static lv_obj_t *s_theme_name, *s_theme_dot[THEME_COUNT];
 static lv_obj_t *s_volume, *s_steps[VOLUME_MAX];
 static lv_obj_t *s_message, *s_bar;
@@ -55,53 +64,9 @@ static lv_obj_t *s_switch, *s_knob, *s_voice_state;
 
 static lv_obj_t *s_wifi_line[3], *s_wifi_setup, *s_wifi_qr, *s_wifi_password;
 
-LV_FONT_DECLARE(luca_digits_82)
-LV_FONT_DECLARE(luca_digits_72)
-
 static const char *const DAYS[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
 static const char *const MONTHS[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
                                      "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
-
-static lv_obj_t *plain(lv_obj_t *parent, int x, int y, int w, int h) {
-  lv_obj_t *o = lv_obj_create(parent);
-  lv_obj_remove_style_all(o);
-  lv_obj_clear_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_pos(o, x, y);
-  lv_obj_set_size(o, w, h);
-  return o;
-}
-
-static lv_obj_t *box(lv_obj_t *parent, int x, int y, int w, int h, int radius) {
-  lv_obj_t *o = plain(parent, x, y, w, h);
-  lv_obj_set_style_radius(o, radius, 0);
-  lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
-  return o;
-}
-
-static void paint(lv_obj_t *o, uint32_t rgb) { lv_obj_set_style_bg_color(o, lv_color_hex(rgb), 0); }
-
-static void show(lv_obj_t *o, bool on) {
-  if (on) lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
-  else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
-}
-
-// Text on a baseline, `x` being its left, middle or right by `align`.
-static lv_obj_t *text_in(const lv_font_t *font, lv_obj_t *parent, int x, int baseline, lv_text_align_t align,
-                         const char *str) {
-  int left = align == LV_TEXT_ALIGN_LEFT ? x : (align == LV_TEXT_ALIGN_CENTER ? x - 148 : x - 296);
-  lv_obj_t *l = lv_label_create(parent);
-  lv_obj_set_style_text_color(l, lv_color_hex(COLOR_TEXT), 0);
-  lv_obj_set_style_text_font(l, font, 0);
-  lv_obj_set_style_text_align(l, align, 0);
-  lv_obj_set_pos(l, left, baseline - (font->line_height - font->base_line));
-  lv_obj_set_width(l, 296);
-  lv_label_set_text(l, str);
-  return l;
-}
-
-static lv_obj_t *text(lv_obj_t *parent, int x, int baseline, lv_text_align_t align, const char *str) {
-  return text_in(&lv_font_montserrat_24, parent, x, baseline, align, str);
-}
 
 static void create_brightness(lv_obj_t *page) {
   text(page, SLIDER_X, 80, LV_TEXT_ALIGN_LEFT, "Brightness");
@@ -152,7 +117,7 @@ static void create_timer(lv_obj_t *screen) {
   s_timer = plain(screen, 0, 0, 296, 240);
   s_timer_text = text(s_timer, 148, 197, LV_TEXT_ALIGN_CENTER, "");
   s_timer_digits = text_in(&lv_font_montserrat_48, s_timer, 148, 206, LV_TEXT_ALIGN_CENTER, "");
-  lv_obj_set_width(s_timer_digits, 150);  // tight, since it changes every second
+  lv_obj_set_width(s_timer_digits, 230);  // tight, since it changes every second
   s_timer_tag = text(s_timer, 58, 206, LV_TEXT_ALIGN_LEFT, "Break");
 
   s_timer_adjust = plain(s_timer, 0, 0, 296, 240);
@@ -188,9 +153,9 @@ static void create_clock(lv_obj_t *screen) {
   show(s_clock, false);
 }
 
-void ui_clock_show(const struct tm *t, bool is_set) {
+void ui_clock_show(const struct tm *t, bool is_set, bool alarms) {
   static int was = -1;
-  int now = !t ? -1 : (!is_set ? -2 : t->tm_yday * 1440 + t->tm_hour * 60 + t->tm_min);
+  int now = !t ? -1 : (!is_set ? -2 - alarms : t->tm_yday * 1440 + t->tm_hour * 60 + t->tm_min);
   if (now == was) return;
   was = now;
   show(s_clock, t != NULL);
@@ -200,21 +165,7 @@ void ui_clock_show(const struct tm *t, bool is_set) {
     lv_label_set_text_fmt(s_clock_date, "%s %d %s", DAYS[t->tm_wday], t->tm_mday, MONTHS[t->tm_mon]);
   } else {
     lv_label_set_text(s_clock_time, "--:--");
-    lv_label_set_text(s_clock_date, "Tap to set the time");
-  }
-}
-
-// A chevron above and below the digits, as something to tap.
-static void create_chevrons(lv_obj_t *page, int x) {
-  static const lv_point_precise_t UP[] = {{3, 17}, {17, 3}, {31, 17}}, DOWN[] = {{3, 3}, {17, 17}, {31, 3}};
-  for (int i = 0; i < 2; i++) {
-    lv_obj_t *l = lv_line_create(page);
-    lv_obj_remove_style_all(l);
-    lv_line_set_points(l, i ? DOWN : UP, 3);
-    lv_obj_set_pos(l, x - 17, i ? 175 : 45);
-    lv_obj_set_style_line_width(l, 5, 0);
-    lv_obj_set_style_line_color(l, lv_color_hex(COLOR_TEXT), 0);
-    lv_obj_set_style_line_rounded(l, true, 0);
+    lv_label_set_text(s_clock_date, alarms ? "Alarms off. Set time" : "Tap to set the time");
   }
 }
 
@@ -224,15 +175,15 @@ static void create_chevrons(lv_obj_t *page, int x) {
 
 static void create_set_time(lv_obj_t *time_page, lv_obj_t *date_page) {
   s_set_hhmm = text_in(&luca_digits_72, time_page, 140, 146, LV_TEXT_ALIGN_CENTER, "");
-  create_chevrons(time_page, 84);
-  create_chevrons(time_page, 196);
+  chevrons(time_page, 84, 45, 175);
+  chevrons(time_page, 196, 45, 175);
   const lv_font_t *font = &lv_font_montserrat_36;
   s_set_day = text_in(font, date_page, DAY_X, 133, LV_TEXT_ALIGN_CENTER, "");
   s_set_month = text_in(font, date_page, MONTH_X, 133, LV_TEXT_ALIGN_CENTER, "");
   s_set_year = text_in(font, date_page, YEAR_X, 133, LV_TEXT_ALIGN_CENTER, "");
-  create_chevrons(date_page, DAY_X);
-  create_chevrons(date_page, MONTH_X);
-  create_chevrons(date_page, YEAR_X);
+  chevrons(date_page, DAY_X, 45, 175);
+  chevrons(date_page, MONTH_X, 45, 175);
+  chevrons(date_page, YEAR_X, 45, 175);
 }
 
 void ui_time_set(const struct tm *t) {
@@ -366,8 +317,9 @@ void ui_timer_show(timer_ui_t mode, bool is_break, int value) {
   show(s_timer_adjust, mode == TIMER_UI_READY);
   show(s_timer_paused, mode == TIMER_UI_PAUSED);
   if (running) {
-    lv_label_set_text_fmt(s_timer_digits, "%d:%02d", value / 60, value % 60);
-    lv_obj_set_x(s_timer_digits, (is_break ? 192 : 148) - 75);
+    if (value < 100 * 60) lv_label_set_text_fmt(s_timer_digits, "%d:%02d", value / 60, value % 60);
+    else lv_label_set_text_fmt(s_timer_digits, "%d:%02d:%02d", value / 3600, value / 60 % 60, value % 60);
+    lv_obj_set_x(s_timer_digits, (is_break ? 192 : 148) - 115);
   } else if (mode == TIMER_UI_PAUSED) {
     lv_label_set_text(s_timer_text, "Paused");
   } else {
@@ -407,6 +359,7 @@ void ui_create(lv_obj_t *screen) {
   create_timer(screen);
   create_clock(screen);
   create_dice(screen);
+  ui_time_create(screen);
   for (int i = 0; i < SET_COUNT; i++) {
     s_page[i] = plain(screen, 0, 0, 296, 240);
     show(s_page[i], false);
@@ -442,13 +395,13 @@ void ui_set_theme(int theme) {
   lv_obj_set_style_bg_color(s_bar, lv_color_hex(s_eye_color), LV_PART_INDICATOR);
 }
 
-static void fill_brightness(const settings_t *s, bool charging) {
+static void fill_brightness(const settings_t *s, bool plugged_in) {
   lv_obj_set_style_bg_color(s_slider, lv_color_hex(THEMES[s->theme].eye), LV_PART_INDICATOR);
   ui_brightness_set(s->brightness);
-  lv_label_set_text(s_power_icon, charging ? LV_SYMBOL_CHARGE : LV_SYMBOL_BATTERY_EMPTY);
-  lv_label_set_text(s_power, charging ? "Charging" : "On battery");
-  lv_obj_set_style_text_color(s_power_icon, lv_color_hex(charging ? THEMES[s->theme].eye : COLOR_TEXT_QUIET), 0);
-  lv_obj_set_style_text_color(s_power, lv_color_hex(charging ? COLOR_TEXT : COLOR_TEXT_QUIET), 0);
+  // A plain charger can't be told from the battery.
+  lv_label_set_text(s_power_icon, plugged_in ? LV_SYMBOL_CHARGE : LV_SYMBOL_BATTERY_FULL);
+  lv_label_set_text(s_power, plugged_in ? "Plugged in" : "On battery");
+  lv_obj_set_style_text_color(s_power_icon, lv_color_hex(THEMES[s->theme].eye), 0);
 }
 
 static void fill_moods(const settings_t *s) {
@@ -476,8 +429,8 @@ static void fill_themes(const settings_t *s) {
   for (int i = 0; i < THEME_COUNT; i++) paint(s_theme_dot[i], i == s->theme ? THEMES[i].eye : COLOR_DOT);
 }
 
-void ui_settings_show(set_page_t page, const settings_t *s, bool charging) {
-  if (page == SET_BRIGHTNESS) fill_brightness(s, charging);
+void ui_settings_show(set_page_t page, const settings_t *s, bool plugged_in) {
+  if (page == SET_BRIGHTNESS) fill_brightness(s, plugged_in);
   if (page == SET_MOOD) fill_moods(s);
   if (page == SET_THEME) fill_themes(s);
   for (int i = 0; i < SET_COUNT; i++) {

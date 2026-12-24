@@ -8,14 +8,29 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/idf_additions.h"
+#include "freertos/stream_buffer.h"
 #include "freertos/task.h"
+#include "sound/mixer.h"
 
 static const char *TAG = "luca-speaker";
+
+typedef struct {
+  const luca_sound_t *sound;  // NULL: silence
+  float loudness;             // 0: whatever the volume says
+} request_t;
 
 static i2c_master_dev_handle_t s_dev;
 static QueueHandle_t s_sound_q;
 static volatile bool s_sound_playing;
 static volatile int s_volume;
+static TaskHandle_t s_task;
+
+#define MUSIC_BYTES (48000 * 4 / 5)  // 200ms
+static StreamBufferHandle_t s_music;
+static volatile bool s_music_on, s_music_ending, s_music_dry, s_music_fed, s_quieter;
+static volatile uint32_t s_gaps;
+static volatile TickType_t s_music_since;
 
 void speaker_set_volume(int volume) { s_volume = volume; }
 bool speaker_playing(void) { return s_sound_playing; }
@@ -27,7 +42,10 @@ static bool es8311_init(void) {
       {0x0e, 0x02}, {0x12, 0x00}, {0x13, 0x10}, {0x1c, 0x6a}, {0x31, 0x00}, {0x32, 0xbf}, {0x37, 0x08}};
   bool ok = true;
   for (size_t i = 0; i < sizeof(r) / sizeof(r[0]); ++i) {
-    ok &= i2c_write_reg(s_dev, r[i][0], r[i][1]);
+    if (!i2c_write_reg(s_dev, r[i][0], r[i][1])) {
+      ESP_LOGW(TAG, "ES8311 did not take register %02x", r[i][0]);
+      ok = false;
+    }
     if (i == 0) vTaskDelay(pdMS_TO_TICKS(20));
   }
   return ok;
@@ -40,48 +58,141 @@ static bool audio_init(void) {
   gpio_set_level(PIN_PA_CTRL, 1);  // amp ON; idle TX is silenced via auto_clear (no buzz)
 
   if (!audio_bus_init()) return false;
+  // Now and then the chip misses a message right after a restart.
   bool dac = es8311_init();
+  for (int again = 0; !dac && again < 4; again++) {
+    vTaskDelay(pdMS_TO_TICKS(20));
+    dac = es8311_init();
+  }
   ESP_LOGI(TAG, "ES8311 %s", dac ? "ok" : "FAIL");
   return dac;
 }
 
 void sound_play(const luca_sound_t *snd) {
-  if (s_sound_q && s_volume > 0) xQueueOverwrite(s_sound_q, &snd);
+  if (s_volume > 0) sound_play_at(snd, 0);
 }
 
-#define SOUND_CHUNK 64  // 4ms
+void sound_play_at(const luca_sound_t *snd, float loudness) {
+  if (!s_task) return;
+  const request_t r = {snd, loudness};
+  xQueueOverwrite(s_sound_q, &r);
+  xTaskNotifyGive(s_task);
+}
 
-static void sound_task(void *arg) {
+void sound_stop(void) { sound_play_at(NULL, 0); }
+
+bool speaker_music_write(const int16_t *pairs, size_t bytes) {
+  while (bytes > 0) {
+    if (!s_music_on) return false;
+    s_music_fed = true;
+    const size_t sent = xStreamBufferSend(s_music, pairs, bytes, pdMS_TO_TICKS(100));
+    pairs += sent / sizeof(*pairs);
+    bytes -= sent;
+    xTaskNotifyGive(s_task);
+  }
+  return true;
+}
+
+bool speaker_music(bool on) {
+  if (!s_task) return false;
+  s_music_ending = s_music_dry = s_music_fed = false;
+  s_music_since = xTaskGetTickCount();
+  s_music_on = on;
+  xTaskNotifyGive(s_task);
+  return true;
+}
+
+void speaker_music_end(void) { s_music_ending = true; }
+void speaker_music_quieter(bool quieter) { s_quieter = quieter; }
+uint32_t speaker_music_gaps(void) { return s_gaps; }
+
+// The next 4ms of Luca's own sounds. False when there are none.
+static bool next_sound(float out[MIX_SOUND], float *loudness) {
+  static request_t now;
+  static synth_t synth;
+  request_t newer = {0};
+  bool cut = xQueueReceive(s_sound_q, &newer, 0) == pdTRUE;
+  if (!now.sound) {
+    if (!newer.sound) return false;
+    now = newer;
+    synth_start(&synth, now.sound);
+    cut = false;
+  }
+  *loudness = now.loudness;
+  bool more = true;
+  for (int i = 0; i < MIX_SOUND; i++) {
+    float v = 0;
+    more = more && synth_next(&synth, &v);
+    // What cuts this one short waits for one last piece, so it doesn't click.
+    out[i] = cut ? v * (1.0f - (float)i / MIX_SOUND) : v;
+  }
+  if (cut) {
+    now = newer;
+    if (now.sound) synth_start(&synth, now.sound);
+  } else if (!more) {
+    now.sound = NULL;
+  }
+  return true;
+}
+
+// The next 4ms of music. False when there is none.
+static bool next_music(int16_t out[MIX_FRAMES * 2]) {
+  static bool flowing;
+  static TickType_t dry_at;
+  const size_t want = MIX_FRAMES * 2 * sizeof(int16_t);
+  if (!s_music_on) {
+    if (flowing) xStreamBufferReset(s_music);
+    return flowing = false;
+  }
+  // Starts once there is a little in hand, then plays until it runs dry.
+  const size_t have = xStreamBufferBytesAvailable(s_music);
+  if (have < (flowing || s_music_ending ? want : MUSIC_BYTES / 2)) {
+    if (s_music_ending) s_music_on = false;
+    else if (flowing) {
+      // A gap, unless that was the end, or the last song's end while the next one opens.
+      s_music_dry = s_music_fed;
+      dry_at = xTaskGetTickCount();
+    }
+    return flowing = false;
+  }
+  if (s_music_dry && !s_music_ending) {
+    s_gaps++;
+    ESP_LOGW(TAG, "music stopped for %lums, %lums into the song", (unsigned long)pdTICKS_TO_MS(xTaskGetTickCount() - dry_at),
+             (unsigned long)pdTICKS_TO_MS(dry_at - s_music_since));
+  }
+  s_music_dry = false;
+  flowing = true;
+  return xStreamBufferReceive(s_music, out, want, 0) == want;
+}
+
+static void speaker_task(void *arg) {
   (void)arg;
-  const luca_sound_t *snd = NULL;
+  static mixer_t mixer;
+  static float sound[MIX_SOUND];
+  static int16_t music[MIX_FRAMES * 2], out[MIX_FRAMES * 2];
+  mixer_init(&mixer);
+  TickType_t sounded = 0;
   while (1) {
-    if (!snd) xQueueReceive(s_sound_q, &snd, portMAX_DELAY);
-    s_sound_playing = true;
-    synth_t synth;
-    synth_start(&synth, snd);
-    snd = NULL;
     // A volume step's loudness is its square, which sounds more even than linear.
-    float gain = 32000.0f * s_volume * s_volume / (VOLUME_MAX * VOLUME_MAX);
-
-    bool more = true;
-    while (more) {
-      // A newer sound fades this one out over one last chunk, so it doesn't click.
-      bool cut = xQueueReceive(s_sound_q, &snd, 0) == pdTRUE;
-      int16_t buf[SOUND_CHUNK * 2];
-      for (int i = 0; i < SOUND_CHUNK; ++i) {
-        float v = 0.0f;
-        more = more && synth_next(&synth, &v);
-        if (cut) v *= 1.0f - (float)i / SOUND_CHUNK;
-        buf[i * 2] = buf[i * 2 + 1] = (int16_t)(v * gain);
-      }
-      size_t w = 0;
-      i2s_channel_write(audio_bus_speaker(), buf, sizeof(buf), &w, portMAX_DELAY);
-      if (cut) break;
+    const float gain = (float)(s_volume * s_volume) / (VOLUME_MAX * VOLUME_MAX);
+    mix_input_t in = {.gain = gain, .sound_gain = gain, .quieter = s_quieter};
+    float loudness = 0;
+    if (next_sound(sound, &loudness)) in.sound = sound;
+    if (loudness > 0) in.sound_gain = loudness;
+    if (next_music(music)) in.music = music;
+    if (in.sound) {
+      s_sound_playing = true;
+      sounded = xTaskGetTickCount();
+    } else if (s_sound_playing && xTaskGetTickCount() - sounded > pdMS_TO_TICKS(60)) {
+      s_sound_playing = false;  // what was buffered has come out too
     }
-    if (!snd) {
-      vTaskDelay(pdMS_TO_TICKS(60));  // what's buffered still has to come out
-      s_sound_playing = false;
+    if (!in.sound && !in.music && mixer_empty(&mixer)) {
+      ulTaskNotifyTake(pdTRUE, s_sound_playing || s_music_on ? pdMS_TO_TICKS(5) : portMAX_DELAY);
+      continue;
     }
+    mixer_run(&mixer, &in, out);
+    size_t w = 0;
+    i2s_channel_write(audio_bus_speaker(), out, sizeof(out), &w, portMAX_DELAY);
   }
 }
 
@@ -94,6 +205,8 @@ void sound_play_pat(void) {
 
 bool speaker_init(void) {
   if (!audio_init()) return false;
-  s_sound_q = xQueueCreate(1, sizeof(const luca_sound_t *));
-  return s_sound_q && xTaskCreate(sound_task, "sound", 4096, NULL, 5, NULL) == pdPASS;
+  s_music = xStreamBufferCreateWithCaps(MUSIC_BYTES, 1, MALLOC_CAP_SPIRAM);
+  s_sound_q = xQueueCreate(1, sizeof(request_t));
+  // Above everything of Luca's: when this is late, you hear it.
+  return s_music && s_sound_q && xTaskCreate(speaker_task, "speaker", 5120, NULL, 6, &s_task) == pdPASS;
 }

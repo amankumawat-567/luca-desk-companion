@@ -20,7 +20,8 @@
 #define PIN_I2S_BCLK 15
 #define PIN_I2S_LRCK 16
 #define PIN_LCD_RST 17
-#define PIN_CHARGE_DET 37   // low while charging
+// Charge detect is on GPIO 37, but that pin belongs to the PSRAM: touching it
+// while PSRAM is on crashes the chip.
 #define PIN_VOLUME_DOWN 39  // active low
 #define PIN_VOLUME_UP 40    // active low
 

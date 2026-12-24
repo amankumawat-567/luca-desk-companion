@@ -23,6 +23,8 @@ static const char *TAG = "luca-wifi";
 #define SETUP_TIMEOUT_MS (5 * 60 * 1000)
 #define CHECK_EVERY_MS (24 * 60 * 60 * 1000)
 #define RETRY_EVERY_MS (60 * 60 * 1000)
+// pdMS_TO_TICKS overflows after 71 minutes: a day came out as 8 minutes.
+#define LONG_MS_TO_TICKS(ms) ((TickType_t)((uint64_t)(ms) * configTICK_RATE_HZ / 1000))
 #define JOIN_TIMEOUT_MS 20000
 #define TIME_TIMEOUT_MS 20000
 #define JOIN_TRIES 3
@@ -177,7 +179,11 @@ static bool check_time(const network_t *net, bool is_new) {
   }
   ESP_LOGI(TAG, "%s (reason %d, %d bytes free)", problem ? problem : "clock set", s_reason,
            (int)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+#if LUCA_SELFTEST == 7
+  if (problem) radio_off();  // the soak test needs it on
+#else
   radio_off();
+#endif
 
   if (problem) {
     set_state(WIFI_TIME_FAILED, NULL, problem);
@@ -401,10 +407,10 @@ static void wifi_task(void *arg) {
       if (check_time(&s_entered, true)) s_net = s_entered;
       else load_network();  // joined but no internet: it was saved; otherwise the old one stands
       memset(&s_entered, 0, sizeof(s_entered));
-      wait = pdMS_TO_TICKS(RETRY_EVERY_MS);
-      if (wifi_time_status().state == WIFI_TIME_OK) wait = pdMS_TO_TICKS(CHECK_EVERY_MS);
+      wait = LONG_MS_TO_TICKS(RETRY_EVERY_MS);
+      if (wifi_time_status().state == WIFI_TIME_OK) wait = LONG_MS_TO_TICKS(CHECK_EVERY_MS);
     } else if (s_net.ssid[0]) {
-      wait = pdMS_TO_TICKS(check_time(&s_net, false) ? CHECK_EVERY_MS : RETRY_EVERY_MS);
+      wait = LONG_MS_TO_TICKS(check_time(&s_net, false) ? CHECK_EVERY_MS : RETRY_EVERY_MS);
     } else {
       wait = portMAX_DELAY;
     }

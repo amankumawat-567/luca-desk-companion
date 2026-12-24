@@ -15,6 +15,13 @@ void timer_start(timer_phase_t phase, uint32_t now_ms) {
   ESP_LOGI(TAG, "timer: %s, %d min", phase == TIMER_FOCUS ? "focus" : "break", minutes);
 }
 
+void timer_start_plain(int32_t ms, uint32_t now_ms) {
+  if (ms <= 0 || ms > TIMER_MAX_MS) return;
+  focus_timer_start(&app.timer, TIMER_PLAIN, ms, now_ms);
+  sound_play(&SND_FOCUS_START);
+  ESP_LOGI(TAG, "timer: plain, %ld s", (long)(ms / 1000));
+}
+
 void timer_gesture(gesture_type_t g, uint32_t now_ms) {
   const int x = app.gesture.press_x;
   const bool ready = app.timer.phase == TIMER_READY;
@@ -65,21 +72,25 @@ void timer_tick(uint32_t now_ms) {
   static uint32_t cycle;
   timer_phase_t ended = focus_timer_poll(&app.timer, now_ms);
   if (ended) {
-    ESP_LOGI(TAG, "timer: %s over", ended == TIMER_FOCUS ? "focus" : "break");
+    ESP_LOGI(TAG, "timer: %s over", ended == TIMER_FOCUS ? "focus" : (ended == TIMER_BREAK ? "break" : "plain"));
     app.alert = ended;
     app.alert_t0_ms = now_ms;
     wifi_time_stop_setup();
     app.set_page = SET_NONE;
+    app.alarm_page = ALARM_PAGE_NONE;
     cycle = UINT32_MAX;
     view_show(now_ms);
   }
-  if (focus_timer_running(&app.timer) || app.page == PAGE_CLOCK) mood_player_stay_awake(&app.mood, now_ms);
-  if (!app.alert) return;
+  if (focus_timer_running(&app.timer) || app.page == PAGE_CLOCK ||
+      (app.page == PAGE_STOPWATCH && app.stopwatch.running)) {
+    mood_player_stay_awake(&app.mood, now_ms);
+  }
+  if (!app.alert || alarm_is_ringing()) return;
 
   if (now_ms - app.alert_t0_ms >= ALERT_MAX_MS) {
     alert_end(PAGE_FACE, now_ms);
   } else if ((now_ms - app.alert_t0_ms) / ALERT_CYCLE_MS != cycle) {
     cycle = (now_ms - app.alert_t0_ms) / ALERT_CYCLE_MS;
-    sound_play(app.alert == TIMER_FOCUS ? &SND_TIME_IS_UP : &SND_BREAK_OVER);
+    sound_play(app.alert == TIMER_BREAK ? &SND_BREAK_OVER : &SND_TIME_IS_UP);
   }
 }

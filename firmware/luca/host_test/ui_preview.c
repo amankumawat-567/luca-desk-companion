@@ -104,9 +104,28 @@ int main(int argc, char **argv) {
   ui_face_bar(-1);
   eye_place(&l, 126, 54, 0.85f); eye_place(&r, 170, 54, 0.85f);
   struct tm t = {.tm_year = 126, .tm_mon = 11, .tm_mday = 24, .tm_hour = 10, .tm_min = 24, .tm_wday = 4, .tm_yday = 357};
-  ui_clock_show(&t, true); save(dir, "v_clock");
-  ui_clock_show(&t, false); save(dir, "v_unset");
-  ui_clock_show(NULL, false);
+  ui_clock_show(&t, true, false); save(dir, "v_clock");
+  ui_clock_show(&t, false, false); save(dir, "v_unset");
+  ui_clock_show(NULL, false, false);
+  ui_clock_show(&t, false, true); save(dir, "z_alarms_off");
+  ui_clock_show(NULL, false, false);
+  static const int64_t W[] = {0, 83456, 754300, 3599900, 3600000 * 11LL + 1234567};
+  for (int i = 0; i < 5; i++) { ui_stopwatch(W[i], i == 1); char n[16]; snprintf(n, sizeof n, "z_watch%d", i); save(dir, n); }
+  ui_stopwatch(-1, false);
+  alarm_list_t al = {.count = 2, .at = {{1, 6, 30, 0x3e, "Wake up"}, {0, 18, 0, 0x2a, "Gym"}, {1, 22, 45, 0, "Medicine"}, {1, 7, 5, 0x7f, "Work"}, {0, 9, 0, 0x55, "Sleep"}}};
+  eye_place(&l, 94, 84, 2); eye_place(&r, 202, 84, 2);
+  ui_alarm_note(ALARM_NOTE_RINGING, &al.at[0]); save(dir, "z_ringing");
+  eye_place(&l, 96, 120, 2); eye_place(&r, 200, 120, 2);
+  ui_alarm_note(ALARM_NOTE_MISSED, &al.at[0]); save(dir, "z_missed");
+  ui_alarm_note(ALARM_NOTE_NONE, NULL);
+  eye_show(&l, false); eye_show(&r, false);
+  alarm_list_t none = {0};
+  ui_alarm_list(&none, 0, THEMES[0].eye); save(dir, "z_list0");
+  ui_alarm_list(&al, 0, THEMES[0].eye); save(dir, "z_list2");
+  al.count = 5; ui_alarm_list(&al, 2, THEMES[0].eye); save(dir, "z_list5");
+  ui_alarm_list(NULL, 0, 0);
+  ui_alarm_edit(&al.at[0], THEMES[0].eye); save(dir, "z_edit"); ui_alarm_edit(NULL, 0);
+  eye_show(&l, true); eye_show(&r, true);
   eye_place(&l, 94, 98, 2); eye_place(&r, 202, 98, 2);
   for (int i = 0; i < 5; i++) {
     static const int R[5][3] = {{0, 0, 0}, {4, 5, 300}, {4, 5, 2000}, {1, 2, 2000}, {3, 6, 2000}};
@@ -160,11 +179,11 @@ int main(int argc, char **argv) {
     }
     zzz_update(0, 0);
     eye_place(&l, 126, 54, 0.85f); eye_place(&r, 170, 54, 0.85f);
-    ui_clock_show(&t, true);
+    ui_clock_show(&t, true, false);
     ears_pose_t e = ears_in_corner(th->ears, 250, 48, 1, -1, 1000);
     ears_show(&e, true);
     char name[24]; snprintf(name, sizeof name, "z_%d_clock", i); save(dir, name);
-    ui_clock_show(NULL, false);
+    ui_clock_show(NULL, false, false);
   }
   return 0;
 }

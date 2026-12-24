@@ -25,14 +25,14 @@ Luca runs on a **Cheeko Gotchi v1.2**, an ESP32-S3 board with a touch screen, sp
 | Processor | ESP32-S3, 16 MB flash | Everything, at 33 frames per second |
 | Screen | 2.01" LCD, 240 × 296, JD9853 (SPI) | The eyes; dimmed by PWM |
 | Touch | CST810 (I²C `0x15`) | Pats and swipes |
-| Speaker | ES8311 (I²C `0x18`) and amplifier | 13 short sounds, generated in code |
+| Speaker | ES8311 (I²C `0x18`) and amplifier | 14 short sounds, generated in code |
 | Microphones | ES7210 (I²C `0x40`) | Hearing “Hey Luca”, if you switch it on |
 | Motion | LIS2DH12 (I²C `0x19`) | Shakes |
 | Buttons | Power, + and − | Settings and volume |
 | Wi-Fi | ESP32-S3, 2.4 GHz | Setting the clock |
 | Power | USB-C, or the built-in battery | |
 
-The board's Bluetooth and extra memory (PSRAM) aren't used.
+Luca also uses the chip's 8 MB of extra memory (PSRAM), which takes GPIO 33 to 37 for itself. Bluetooth isn't used.
 
 <details>
 <summary><b>Pins</b></summary>
@@ -47,7 +47,7 @@ The board's Bluetooth and extra memory (PSRAM) aren't used.
 | LCD backlight | 13 | I²S data to speaker | 6 |
 | Power button | 1 | Speaker amplifier | 4 |
 | Volume + | 40 | Volume − | 39 |
-| Charge detect | 37 | Power-off latch | 2 |
+| Power-off latch | 2 | | |
 | | | I²S data from microphones | 7 |
 
 </details>
@@ -67,12 +67,17 @@ Three things on the unit Luca was built on differ from the board's own notes, or
 | Pat the screen | Cheers up and chirps. Also wakes it, or consoles it when sad |
 | Say “Hey Luca” | Wakes, looks up and is happy, without a sound (switch it on first) |
 | Shake it | Gets dizzy; on the dice page, rolls the dice |
-| Swipe sideways | Moves between dice, face, clock and timer |
+| Swipe sideways | Moves between dice, face, clock, timer and stopwatch |
+| Swipe up on the clock | Opens the alarms |
 | Press the power button | Opens or closes settings |
 | Press + or − | Changes the volume, down to silent |
-| Leave it for 10 minutes | Falls asleep and dims, unless the clock is showing or the timer is running |
+| Leave it for 10 minutes | Falls asleep and dims, unless the clock is showing, or the timer or stopwatch is running |
 
 **Focus timer.** Tap − or + to set 5 to 90 minutes, and the middle to start. The eyes drain as time passes. Tap to pause. Swipe up or down before starting to set the break instead. When time is up, tap to start the break.
+
+**Alarms.** Up to five. Tap one to change its time, days and label, or tap its switch. With no days chosen it rings once. The sound starts soft and grows, and rings even at volume 0. Tap to snooze for 5 minutes, or hold for a second to stop. If nobody comes, it stops after 5 minutes and leaves a note on the face. Alarms need no Wi-Fi, but after a full power loss they are off until the time is set again.
+
+**Stopwatch.** Tap to start or pause, hold to reset. It keeps counting while you look at other pages.
 
 **Settings.** Swipe up and down for brightness, mood, theme, time, date, Wi-Fi and voice. Luca picks its own moods until you choose one. The three themes, Lucky, Cream and Sky, each have their own eye shape.
 

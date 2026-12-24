@@ -7,10 +7,14 @@
 #include "app/settings.h"
 #include "face/mood_player.h"
 #include "input/gesture.h"
+#include "time/alarm.h"
 #include "time/focus_timer.h"
+#include "time/stopwatch.h"
 #include "ui/ui.h"
 
-typedef enum { PAGE_DICE = 0, PAGE_FACE, PAGE_CLOCK, PAGE_TIMER, PAGE_COUNT } page_t;  // left to right
+typedef enum { PAGE_DICE = 0, PAGE_FACE, PAGE_CLOCK, PAGE_TIMER, PAGE_STOPWATCH, PAGE_COUNT } page_t;  // left to right
+
+typedef enum { ALARM_PAGE_NONE = 0, ALARM_PAGE_LIST, ALARM_PAGE_EDIT } alarm_page_t;  // over the clock
 
 typedef struct {
   settings_t settings;
@@ -25,6 +29,13 @@ typedef struct {
   bool edit_break;      // the ready page is setting the break's length
   timer_phase_t alert;  // which phase ended; TIMER_READY: no alert
   uint32_t alert_t0_ms;
+
+  alarm_list_t alarms;
+  alarm_state_t alarm;
+  alarm_page_t alarm_page;
+  int alarm_top, alarm_edit;  // first one in view; the one being changed
+
+  stopwatch_t stopwatch;
 
   int dice[2];          // what they landed on; 0: not rolled yet
   uint32_t dice_t0_ms;  // when they were last rolled
@@ -45,8 +56,10 @@ void react_to_shake(uint32_t now_ms);
 void roll_dice(uint32_t now_ms);
 void change_volume(int step, uint32_t now_ms);
 
-// view.c: what's on screen. The alert covers settings, which cover the page.
-typedef enum { VIEW_DICE, VIEW_FACE, VIEW_CLOCK, VIEW_TIMER, VIEW_SETTINGS, VIEW_THEME, VIEW_ALERT } view_t;
+// view.c: what's on screen. A ringing alarm covers the timer's alert, which
+// covers settings, which cover the alarm pages and the page.
+typedef enum { VIEW_DICE, VIEW_FACE, VIEW_CLOCK, VIEW_TIMER, VIEW_SETTINGS, VIEW_THEME, VIEW_ALERT,
+               VIEW_STOPWATCH, VIEW_ALARMS, VIEW_ALARM_EDIT, VIEW_RINGING } view_t;
 
 view_t view_current(void);
 void view_create(void);                // LVGL lock held
@@ -64,10 +77,21 @@ void set_brightness(int brightness, uint32_t now_ms);
 
 // timer_page.c: the focus timer and its alert.
 void timer_start(timer_phase_t phase, uint32_t now_ms);
+void timer_start_plain(int32_t ms, uint32_t now_ms);  // up to TIMER_MAX_MS; replaces what was running
 void timer_gesture(gesture_type_t g, uint32_t now_ms);
 void timer_tick(uint32_t now_ms);
 void alert_answer(uint32_t now_ms);
 void alert_end(page_t page, uint32_t now_ms);
+
+// alarm_pages.c: the alarms, and the stopwatch.
+void alarms_load(void);  // NVS must be initialised
+void alarms_open(alarm_page_t page, uint32_t now_ms);
+void alarms_touch(bool touched, gesture_type_t g, uint32_t now_ms);
+void alarm_tick(uint32_t now_ms);
+bool alarm_is_ringing(void);
+void alarm_answer(bool stop, uint32_t now_ms);  // or snooze
+int64_t app_stopwatch_ms(void);
+void stopwatch_gesture(gesture_type_t g);
 
 // selftest.c: runs a script instead of waiting for touches. Only built with
 // idf.py -DLUCA_SELFTEST=1.

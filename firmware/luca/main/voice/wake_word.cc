@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <new>
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "frontend.h"
 #include "frontend_util.h"
@@ -76,8 +77,9 @@ static bool model_start(void) {
   const Ops *resolver = ops();
   if (!resolver || model->version() != TFLITE_SCHEMA_VERSION) return false;
 
-  s_arena = (uint8_t *)aligned_alloc(16, ARENA_BYTES);
-  s_variables = (uint8_t *)aligned_alloc(16, VARIABLES_BYTES);
+  // Never in PSRAM: the model runs 33 times a second.
+  s_arena = (uint8_t *)heap_caps_aligned_alloc(16, ARENA_BYTES, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  s_variables = (uint8_t *)heap_caps_aligned_alloc(16, VARIABLES_BYTES, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   if (!s_arena || !s_variables) return false;
   tflite::MicroAllocator *allocator = tflite::MicroAllocator::Create(s_variables, VARIABLES_BYTES);
   tflite::MicroResourceVariables *variables = tflite::MicroResourceVariables::Create(allocator, 20);
@@ -111,8 +113,8 @@ bool wake_word_start(void) {
 void wake_word_stop(void) {
   delete s_interpreter;
   s_interpreter = nullptr;
-  free(s_arena);
-  free(s_variables);
+  heap_caps_free(s_arena);
+  heap_caps_free(s_variables);
   s_arena = s_variables = nullptr;
   FrontendFreeStateContents(&s_frontend);
   s_frontend = {};

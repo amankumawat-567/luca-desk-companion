@@ -5,3 +5,10 @@ dependencies:
   # "Hey Luca": runs the wake word model, and turns sound into what it reads.
   espressif/esp-tflite-micro: "~1.4.1"
   esphome/esp-micro-speech-features: "~1.2.3"
+  # Music. Later versions need an esp_codec_dev that refuses ESP-IDF 5.5.2.
+  espressif/esp_player: "1.0.7"
+  espressif/esp_audio_render: "~1.0"
+  espressif/gmf_audio: "~1.0"
+  espressif/gmf_core: "~1.0"
+  espressif/gmf_io: "1.0.0"
+  espressif/media_lib_sal: "~1.0"

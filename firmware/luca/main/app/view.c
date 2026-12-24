@@ -40,9 +40,12 @@ static uint8_t s_eye_buf_l[EYE_CANVAS_W * EYE_CANVAS_H] __attribute__((aligned(4
 static uint8_t s_eye_buf_r[EYE_CANVAS_W * EYE_CANVAS_H] __attribute__((aligned(4)));
 
 view_t view_current(void) {
+  if (alarm_is_ringing()) return VIEW_RINGING;
   if (app.alert) return VIEW_ALERT;
   if (app.set_page == SET_THEME) return VIEW_THEME;
   if (app.set_page != SET_NONE) return VIEW_SETTINGS;
+  if (app.alarm_page != ALARM_PAGE_NONE) return app.alarm_page == ALARM_PAGE_LIST ? VIEW_ALARMS : VIEW_ALARM_EDIT;
+  if (app.page == PAGE_STOPWATCH) return VIEW_STOPWATCH;
   if (app.page == PAGE_DICE) return VIEW_DICE;
   if (app.page == PAGE_CLOCK) return VIEW_CLOCK;
   return app.page == PAGE_TIMER ? VIEW_TIMER : VIEW_FACE;
@@ -107,7 +110,7 @@ static void draw_ears(view_t view, const face_params_t *f, uint32_t now_ms) {
   s_face_cy = cy;
 
   const int32_t heard_ms = app.heard_ms ? (int32_t)(now_ms - app.heard_ms) : -1;
-  const bool corner = view == VIEW_CLOCK || view == VIEW_TIMER || view == VIEW_DICE;
+  const bool corner = view == VIEW_CLOCK || view == VIEW_TIMER || view == VIEW_DICE || view == VIEW_STOPWATCH;
   if (eased < 0.03f || (view != VIEW_FACE && !corner)) {
     ears_show(NULL, false);
     return;
@@ -123,9 +126,10 @@ void view_draw(uint32_t now_ms) {
   face_params_t f = app.mood.current;
   if (view == VIEW_THEME) f = mood_player_idle(&app.mood, now_ms);
   if (view == VIEW_ALERT) f = alert_pose((now_ms - app.alert_t0_ms) % ALERT_CYCLE_MS);
+  if (view == VIEW_RINGING) f = alert_pose(now_ms % ALERT_CYCLE_MS);
   if (view == VIEW_TIMER) {
     float fill = 1.0f - timer_left(now_ms);  // a break fills them back up
-    if (app.timer.phase == TIMER_FOCUS) fill = timer_left(now_ms);
+    if (app.timer.phase == TIMER_FOCUS || app.timer.phase == TIMER_PLAIN) fill = timer_left(now_ms);
     if (app.timer.phase == TIMER_READY) fill = app.edit_break ? 0.0f : 1.0f;
     face_params_t empty = timer_pose(now_ms, 1.0f);
     eye_set_params(&s_ghost_l, &empty.l);
@@ -142,7 +146,7 @@ void view_draw(uint32_t now_ms) {
   }
   if (view == VIEW_CLOCK || app.set_page == SET_TIME || app.set_page == SET_DATE) {
     struct tm t = clock_now();
-    if (view == VIEW_CLOCK) ui_clock_show(&t, clock_is_set());
+    if (view == VIEW_CLOCK) ui_clock_show(&t, clock_is_set(), alarm_any_on(&app.alarms));
     else ui_time_set(&t);
   }
   if (app.set_page == SET_WIFI) {
@@ -157,6 +161,12 @@ void view_draw(uint32_t now_ms) {
     if (show == VOICE_UI_LISTENING && app.heard_ms && now_ms - app.heard_ms < 2000) show = VOICE_UI_HEARD;
     ui_voice_set(app.settings.listen, show);
   }
+  const uint32_t color = THEMES[app.settings.theme].eye;
+  ui_alarm_list(view == VIEW_ALARMS ? &app.alarms : NULL, app.alarm_top, color);
+  ui_alarm_edit(view == VIEW_ALARM_EDIT ? &app.alarms.at[app.alarm_edit] : NULL, color);
+  const bool missed = view == VIEW_FACE && app.alarm.missed;
+  ui_alarm_note(view == VIEW_RINGING ? ALARM_NOTE_RINGING : (missed ? ALARM_NOTE_MISSED : ALARM_NOTE_NONE), &app.alarm.what);
+  ui_stopwatch(view == VIEW_STOPWATCH ? app_stopwatch_ms() : -1, app.stopwatch.running);
   draw_ears(view, &f, now_ms);
   if (view == VIEW_DICE) {
     const uint32_t age = now_ms - app.dice_t0_ms;
@@ -165,12 +175,12 @@ void view_draw(uint32_t now_ms) {
     eye_set_die(&s_eye_r, &b);
     ui_dice_show(!app.dice[0] ? DICE_UI_WAITING : (age < DICE_ROLL_MS ? DICE_UI_ROLLING : DICE_UI_LANDED),
                  app.dice[0] + app.dice[1]);
-  } else if (view != VIEW_SETTINGS) {
+  } else if (view != VIEW_SETTINGS && view != VIEW_ALARMS && view != VIEW_ALARM_EDIT) {
     eye_set_params(&s_eye_l, &f.l);
     eye_set_params(&s_eye_r, &f.r);
   }
   zzz_update(now_ms, view == VIEW_FACE ? f.zzz : 0.0f);
-  ui_face_bar(view == VIEW_FACE && app.timer.phase != TIMER_READY ? timer_left(now_ms) : -1.0f);
+  ui_face_bar(view == VIEW_FACE && !missed && app.timer.phase != TIMER_READY ? timer_left(now_ms) : -1.0f);
 }
 
 void view_show(uint32_t now_ms) {
@@ -182,6 +192,10 @@ void view_show(uint32_t now_ms) {
       [VIEW_SETTINGS] = {EYE_SOCKET_U, FACE_CY, EYE_SCALE, false},
       [VIEW_THEME] = {47, 98, EYE_SCALE * 0.9f, true},
       [VIEW_ALERT] = {54, 98, EYE_SCALE, true},
+      [VIEW_STOPWATCH] = {22, 54, 0.85f, true},
+      [VIEW_ALARMS] = {EYE_SOCKET_U, FACE_CY, EYE_SCALE, false},
+      [VIEW_ALARM_EDIT] = {EYE_SOCKET_U, FACE_CY, EYE_SCALE, false},
+      [VIEW_RINGING] = {54, 84, EYE_SCALE, true},
   };
   const view_t view = view_current();
   gesture_consume(&app.gesture);  // a finger already down belongs to the screen it landed on
@@ -200,10 +214,11 @@ void view_show(uint32_t now_ms) {
   }
   eye_show(&s_ghost_l, view == VIEW_TIMER);
   eye_show(&s_ghost_r, view == VIEW_TIMER);
-  if (view != VIEW_CLOCK) ui_clock_show(NULL, false);
+  if (view != VIEW_CLOCK) ui_clock_show(NULL, false, false);
   if (view != VIEW_DICE) ui_dice_show(DICE_UI_NONE, 0);
-  ui_message_show(!app.alert ? NULL : (app.alert == TIMER_FOCUS ? "Time for a break" : "Break is over"));
-  ui_settings_show(app.alert ? SET_NONE : app.set_page, &app.settings, board_charging());
+  static const char *const OVER[] = {[TIMER_FOCUS] = "Time for a break", [TIMER_BREAK] = "Break is over", [TIMER_PLAIN] = "Time is up"};
+  ui_message_show(view == VIEW_ALERT ? OVER[app.alert] : NULL);
+  ui_settings_show(app.alert || alarm_is_ringing() ? SET_NONE : app.set_page, &app.settings, board_on_computer());
   lvgl_port_unlock();
 }
 

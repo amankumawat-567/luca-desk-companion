@@ -14,6 +14,7 @@ typedef enum {
   GESTURE_SWIPE_DOWN,
   GESTURE_SWIPE_LEFT,
   GESTURE_SWIPE_RIGHT,
+  GESTURE_HOLD,  // only where `holds` is set
 } gesture_type_t;
 
 #define SWIPE_THRESHOLD_PX 24
@@ -24,8 +25,10 @@ typedef enum {
 #define PRESS_MS 50
 #define HOLD_TAP_MS 150
 #define PRESS_STILL_PX 8
+#define HOLD_MS 1000
 
 typedef struct {
+  bool holds;  // set by the caller: this screen tells a hold from a tap, so a tap waits for the release
   bool down;
   bool tap_done, swipe_done;  // already reported for this contact
   bool pressed;               // PRESS sent, and neither TAP nor PRESS_CANCEL since
@@ -35,7 +38,8 @@ typedef struct {
 } gesture_t;
 
 // Call once a frame. A swipe is reported as soon as it has moved far enough,
-// a tap on release or after HOLD_TAP_MS. Never both for one contact, so a
+// a tap on release or after HOLD_TAP_MS (with `holds`, a hold after HOLD_MS
+// instead). Never both for one contact, so a
 // swipe never counts as a pat.
 gesture_type_t gesture_poll(gesture_t *g, bool touched, int x, int y, uint32_t now_ms);
 

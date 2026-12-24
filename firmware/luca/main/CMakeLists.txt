@@ -11,7 +11,7 @@ set(MODEL_SOURCE "${CMAKE_CURRENT_LIST_DIR}/voice/wake_word_model.S")
 idf_component_register(
     SRCS ${SOURCES} ${MODEL_SOURCE}
     INCLUDE_DIRS "."
-    REQUIRES driver esp_lcd esp_timer esp_lcd_jd9853 esp_lvgl_port lvgl nvs_flash esp_wifi esp_netif esp_event esp_http_server lwip esp-tflite-micro esp-micro-speech-features
+    REQUIRES driver esp_driver_usb_serial_jtag esp_adc esp_lcd esp_timer esp_lcd_jd9853 esp_lvgl_port lvgl nvs_flash esp_wifi esp_netif esp_event esp_http_server lwip esp-tflite-micro esp-micro-speech-features esp_player esp_audio_render gmf_audio gmf_core media_lib_sal
     EMBED_TXTFILES "time/setup.html"
 )
 
@@ -20,10 +20,20 @@ set_source_files_properties(${MODEL_SOURCE} PROPERTIES
     OBJECT_DEPENDS "${WAKE_WORD_MODEL}")
 target_compile_definitions(${COMPONENT_LIB} PRIVATE ${WAKE_WORD})
 
+# LVGL's objects don't need fast memory; the wake word and Wi-Fi do.
+idf_component_get_property(LVGL_LIB lvgl__lvgl COMPONENT_LIB)
+target_compile_definitions(${LVGL_LIB} PRIVATE "LV_ATTRIBUTE_LARGE_RAM_ARRAY=__attribute__((section(\".ext_ram.bss.lvgl\")))")
+
 # idf.py -DLUCA_SELFTEST=1 build — runs a script instead of waiting for
 # touches (2: only its timer part); see app/selftest.c.
 if(LUCA_SELFTEST)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE LUCA_SELFTEST=${LUCA_SELFTEST})
+endif()
+
+# idf.py -DLUCA_SELFTEST=7 -DLUCA_SOAK_URL=http://... build — everything at
+# once. The folder at that address holds lc.aac, he.aac, a.mp3 and he.m4a.
+if(LUCA_SOAK_URL)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE LUCA_SOAK_URL="${LUCA_SOAK_URL}")
 endif()
 
 # idf.py -DLUCA_SLEEP_AFTER_MS=10000 build — falls asleep sooner, to look at it.

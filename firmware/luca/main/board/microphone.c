@@ -4,9 +4,11 @@
 #include "board/i2c_bus.h"
 #include "board/pins.h"
 #include "esp_log.h"
+#include "sound/resample.h"
 
 static const char *TAG = "luca-mic";
 static i2c_master_dev_handle_t s_dev;
+static resample_down_t s_down;
 
 static bool write_all(const uint8_t (*r)[2], size_t n) {
   if (!s_dev) s_dev = i2c_add(ES7210_ADDR);
@@ -31,6 +33,7 @@ bool microphone_start(void) {
       {0x02, 0xc1}, {0x11, 0x60}, {0x12, 0x00}, {0x01, 0x34}, {0x06, 0x00}, {0x47, 0x08}, {0x48, 0x08},
       {0x4b, 0x00}, {0x4c, 0xff}, {0x43, 0x1a}, {0x44, 0x1a}, {0x40, 0x43}, {0x00, 0x71}, {0x00, 0x41}};
   if (!audio_bus_microphone()) return false;
+  resample_down_init(&s_down);
   if (write_all(ON, sizeof(ON) / sizeof(ON[0])) && i2s_channel_enable(audio_bus_microphone()) == ESP_OK) return true;
   ESP_LOGW(TAG, "ES7210 start failed");
   power_down();
@@ -43,11 +46,12 @@ void microphone_stop(void) {
 }
 
 bool microphone_read(int16_t *samples, size_t count) {
-  int16_t both[MIC_CHUNK * 2];
+  static int16_t both[MIC_CHUNK * 3 * 2];  // at the bus's rate; one task reads at a time
   if (count > MIC_CHUNK) return false;
   size_t got = 0;
-  const size_t want = count * sizeof(both[0]) * 2;
+  const size_t want = count * 3 * sizeof(both[0]) * 2;
   if (i2s_channel_read(audio_bus_microphone(), both, want, &got, 200) != ESP_OK || got != want) return false;
-  for (size_t i = 0; i < count; i++) samples[i] = (int16_t)((both[i * 2] + both[i * 2 + 1]) / 2);
+  for (size_t i = 0; i < count * 3; i++) both[i] = (int16_t)((both[i * 2] + both[i * 2 + 1]) / 2);
+  resample_down(&s_down, both, samples, count);
   return true;
 }

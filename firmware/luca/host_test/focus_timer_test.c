@@ -29,6 +29,10 @@ int main(void) {
   int64_t took = now - 1000 - paused_for;
   CHECK(ended == TIMER_FOCUS && t.phase == TIMER_READY);
   CHECK(took >= 25 * 60000 && took < 25 * 60000 + 100);  // no drift
+  // A whole day.
+  focus_timer_start(&t, TIMER_PLAIN, TIMER_MAX_MS, now);
+  CHECK(focus_timer_poll(&t, now + TIMER_MAX_MS - 1) == TIMER_READY);
+  CHECK(focus_timer_poll(&t, now + TIMER_MAX_MS) == TIMER_PLAIN);
   printf("focus_timer: %s\n", failed ? "FAIL" : "OK");
   return failed;
 }

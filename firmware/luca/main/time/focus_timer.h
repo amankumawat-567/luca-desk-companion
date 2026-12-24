@@ -5,14 +5,16 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-typedef enum { TIMER_READY = 0, TIMER_FOCUS, TIMER_BREAK } timer_phase_t;
+typedef enum { TIMER_READY = 0, TIMER_FOCUS, TIMER_BREAK, TIMER_PLAIN } timer_phase_t;  // plain: no break after it
+
+#define TIMER_MAX_MS (24 * 3600 * 1000)
 
 typedef struct {
   timer_phase_t phase;
   bool paused;
   int64_t end_ms;     // when it runs out, while running
   int32_t left_ms;    // what was left, while paused
-  int32_t total_ms;
+  int32_t total_ms;   // up to TIMER_MAX_MS
 } focus_timer_t;
 
 void focus_timer_start(focus_timer_t *t, timer_phase_t phase, int32_t total_ms, int64_t now_ms);
