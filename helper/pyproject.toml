@@ -1,0 +1,43 @@
+[project]
+name = "luca-helper"
+version = "0.1.0"
+description = "Luca's helper: lets the desk companion hold a conversation"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi",
+  "google-genai",
+  "httpx",
+  "pydantic",
+  "pydantic-settings",
+  "uvicorn",
+  "websockets",
+]
+
+[dependency-groups]
+dev = ["mypy", "numpy", "pytest", "pytest-asyncio", "ruff", "sounddevice"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC", "SIM", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003"]  # Hindi and curly quotes are meant
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E501", "ASYNC110"]
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = "sounddevice"
+ignore_missing_imports = true

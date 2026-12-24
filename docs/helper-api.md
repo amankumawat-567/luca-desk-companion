@@ -1,6 +1,6 @@
 # Helper API
 
-**Planned, not built.** What Luca's helper will offer: one socket for Luca, and a small HTTP API for its owner. How it fits together is in [ARCHITECTURE.md](../ARCHITECTURE.md).
+**Partly built.** The socket, the health checks and `/v1/status` work on a computer; the rest is planned. What Luca's helper offers: one socket for Luca, and a small HTTP API for its owner. How it fits together is in [ARCHITECTURE.md](../ARCHITECTURE.md).
 
 - Base address: `https://<your-helper>.onrender.com`
 - Everything is under `/v1`, except the health checks.
@@ -143,14 +143,14 @@ Plain sound first, because it is simpler: about 1.9 MB a minute up and 2.9 MB a 
 | `type` | When | Carries |
 | --- | --- | --- |
 | `hello` | First, within 5 s | `protocol`, `firmware`, `sound` formats, `state` |
-| `state` | Something changed, at most once a second | `battery` (left out while Luca cannot measure it), `charging`, `page`, `mood`, `volume`, `timers`, `alarms`, `quiet` |
+| `state` | Something changed, at most once a second | `state`, holding `time` (left out while the clock is not set), `battery` (left out while Luca cannot measure it), `charging`, `page`, `mood`, `volume`, `timers`, `alarms`, `quiet` |
 | `session.start` | It heard its name | `session`, `state` |
-| `session.end` | 8 s of quiet, or a swipe away | `session`, `reason` |
+| `session.end` | You swiped away, or Luca went to sleep | `session`, `reason` |
 | `interrupt` | You tapped while it spoke | `session`, `turn` |
 | `tool.result` | A tool finished on Luca | `call`, `ok`, `text` |
 | `confirm.answer` | You tapped Yes or No | `confirm`, `yes` |
 | `event` | A timer ended, an alarm was missed, many pats | `name`, `data` |
-| `music.event` | `started`, `paused`, `ended` or `failed` | `track_id`, `at` |
+| `music.event` | `started`, `paused`, `ended` or `failed` | `name`, `track_id`, `at` |
 
 ### From the helper
 
@@ -158,10 +158,11 @@ Plain sound first, because it is simpler: about 1.9 MB a minute up and 2.9 MB a 
 | --- | --- | --- |
 | `welcome` | Shows it is connected | `protocol`, `time` |
 | `session.ready` | Starts sending the sound it kept | `session` |
+| `session.close` | Ears down; the chat is over | `session`, `reason` (`quiet`, `time` or `error`) |
 | `face` | Plays a face | `name`, `seconds` |
-| `voice.start`, `voice.end` | Speaking face on and off | `turn` |
-| `voice.stop` | Goes quiet at once and drops waiting sound | `turn` |
-| `tool.call` | Runs a tool on Luca | `call`, `name`, `args` |
+| `voice.start`, `voice.end` | Speaking face on and off. After `voice.end`, no more sound comes for that turn | `session`, `turn` |
+| `voice.stop` | Goes quiet at once and drops waiting sound | `session`, `turn` |
+| `tool.call` | Runs a tool on Luca | `session`, `call`, `name`, `args` |
 | `confirm.ask` | Shows the question with Yes and No | `confirm`, `text`, `seconds` |
 | `confirm.close` | Takes the question away | `confirm` |
 | `job` | Shows the step dots | `job`, `name`, `done`, `of`, `status` |
@@ -250,6 +251,10 @@ Read from the environment. The helper stops at start-up if a required one is mis
 | `GROQ_API_KEY` | For jobs and memory | Second brain |
 | `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | On Render | Storage. Without them, SQLite |
 | `COMPOSIO_API_KEY` | For its apps | Composio |
-| `TAVILY_API_KEY` | No | Backup web search |
+| `TAVILY_API_KEY` | For web search | Without it, Luca can't look things up |
+| `WEB_SEARCH` | No | `tavily`, or `google` with a paid Google key |
+| `VOICE` | No | One of Google's voices: `Zephyr` |
+| `DATA_FILE` | No | Where SQLite keeps things: `data/luca.db` |
+| `PRETEND_TOOLS` | No | `true` adds a tool that only pretends to send messages |
 | `VOICE_MODEL`, `VOICE_MODEL_BACKUP` | No | `gemini-4-live`, `gemini-3.8-live` |
 | `JOB_MODEL`, `JOB_MODEL_BACKUP` | No | `openai/gpt-oss-120b`, `qwen/qwen3.8-27b` |

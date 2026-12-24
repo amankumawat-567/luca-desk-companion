@@ -2,7 +2,7 @@
 
 How Luca is put together: the device you can hold, and the helper that will let it talk.
 
-**Read this first:** the device (version 1) is built. The helper and everything that depends on it (version 2) is designed here and **not built yet**. Each part below is marked **Built** or **Planned**. What Luca should do, and why, is in the product requirements; the helper's endpoints are in [docs/helper-api.md](docs/helper-api.md).
+**Read this first:** the device is built, and so is the part of the helper that holds a conversation, which runs on a computer with a pretend Luca. The real Luca can't talk to it yet. Each part below is marked **Built** or **Planned**. What Luca should do, and why, is in the product requirements; the helper's endpoints are in [docs/helper-api.md](docs/helper-api.md).
 
 ## 1. Project structure
 
@@ -29,17 +29,17 @@ luca-desk-companion/
 │   │   └── host_test/       Tests that run on a computer
 │   └── hardware_test/       Built. Checks and calibrates a board
 ├── wakeword/                Built. Trains the "Hey Luca" model
-└── helper/                  Planned. The server (Python)
+└── helper/                  Partly built. The server (Python)
     ├── app/
     │   ├── main.py          Starts the service, routes requests
     │   ├── device/          Luca's socket: messages, audio, state
     │   ├── session/         One conversation: context, live model, streaming
     │   ├── gate/            Allow, ask or block; checks your "yes"
     │   ├── tools/           Core tools, catalogue, search, MCP clients
-    │   ├── jobs/            The job board and the second brain
-    │   ├── memory/          About you, chat summaries
-    │   └── store/           Supabase tables, and SQLite for local work
-    ├── microytmusic/        Search, playlists, queue and audio. Knows nothing of Luca
+    │   ├── jobs/            Planned. The job board and the second brain
+    │   ├── memory/          Planned. About you, chat summaries
+    │   └── store/           SQLite for local work; Supabase tables planned
+    ├── microytmusic/        Planned. Search, playlists, queue and audio. Knows nothing of Luca
     └── tests/
 ```
 
@@ -211,11 +211,11 @@ flowchart TD
 
 One Python service on purpose: the free plan allows only one to run all month.
 
-#### Device link (`app/device`): Planned
+#### Device link (`app/device`): Built
 
 Holds Luca's socket. Signs it in, checks every message against a schema, and passes sound both ways. Only one Luca is connected at a time; a new connection replaces the old one.
 
-#### Session (`app/session`): Planned
+#### Session (`app/session`): Built
 
 One conversation, from the wake word until 8 s of quiet or 15 min.
 
@@ -229,11 +229,12 @@ One conversation, from the wake word until 8 s of quiet or 15 min.
 | Skills, one line each | 300 tokens |
 
 - Core tools: `timer`, `music`, `mood`, `web_search`, `find`.
-- Speech comes back as 16-bit, 24 kHz sound. In a test on 24 December 2026 the first sound arrived 0.4 to 0.6 s after a typed question.
+- Speech comes back as 16-bit, 24 kHz sound. On a Mac, on 24 December 2026, ten spoken questions were answered after 0.73 to 1.87 s, half of them within 0.9 s. A pause of 500 ms ends your turn; Google's own setting was about 0.3 s slower.
+- The live API is only at Google's `v1beta` address. The SDK's usual one, `v1`, answers 404.
 - After 1 s without an answer, the session turns on the thinking face by itself.
 - When you talk over Luca, the session drops the rest of its speech and tells Luca to go quiet.
 
-#### Gate and tools (`app/gate`, `app/tools`): Planned
+#### Gate and tools (`app/gate`, `app/tools`): Gate and core tools built; `music` and `find` only answer "not yet"
 
 Every tool, wherever it comes from, is one record: name, description, phrases people say, inputs, risk, time limit, and what runs it.
 
@@ -247,6 +248,8 @@ Every tool, wherever it comes from, is one record: name, description, phrases pe
 - `find` searches names, descriptions, inputs and phrases by words, and adds the best 3 to 5 to the live session.
 - Tool results are cut to 1,500 characters before the model sees them.
 - Text from web pages, emails and tools is marked as information. It can never answer a confirmation.
+- A spoken yes counts only if the last thing Luca said contained the real details, word for word, and your next words are nothing but a yes. A tool that doesn't say which details those are can only be confirmed by a tap.
+- One gap is left: Luca could read the details back and, in the same breath, ask about something else. The screen always shows the real question.
 
 #### Job board (`app/jobs`): Planned
 
@@ -322,7 +325,7 @@ No Redis: one user on one service has nothing to share between processes.
 | --- | --- | --- | --- |
 | Google `gemini-4-live` | Hearing, thinking, speaking | Live API over WebSocket | Backup model from settings; then Luca is a silent companion |
 | Groq | Planning jobs, chat summaries | HTTPS | Backup model from settings; the job says it failed |
-| Tavily | Web search, if Google Search runs out | HTTPS | Says it cannot search |
+| Tavily | Web search. Google's own needs a paid key: with a free one it ends every conversation at the start | HTTPS | Says it cannot search |
 | Composio | Google Calendar first | MCP | Says that app is not answering |
 | Other MCP servers | Added later, from settings | MCP over HTTP | The same |
 | YouTube Music | Songs and playlists | ytmusicapi, yt-dlp | Radio |
@@ -363,14 +366,14 @@ Limits were checked on 24 December 2026 and can change.
 
 **Firmware (built):** see the [README](README.md#building-it). Most logic is tested on a computer with `firmware/luca/host_test/run.sh`. `idf.py -DLUCA_SELFTEST=1 build` makes a build that tests itself.
 
-**Helper (planned):** Python 3.12 with `uv`. It runs on your computer with SQLite and a pretend Luca that uses the computer's microphone and speakers, so most work needs neither the board nor Render.
+**Helper:** Python 3.12 with `uv`; see its [README](helper/README.md). It runs on your computer with SQLite and a pretend Luca that uses the computer's microphone and speakers, so most work needs neither the board nor Render.
 
 | Kind of test | Covers |
 | --- | --- |
 | Unit | Gate rules, queue, job steps, memory filter, links |
 | Contract | Every message in `docs/helper-api.md`, both directions |
 | Recorded | Live model and YouTube replies played back, so tests need no network |
-| Attack | 20 attempts to skip a confirmation |
+| Attack | 30 attempts to skip a confirmation |
 | Search | 20 real sentences; the right tool in the top 3 for 18 |
 | On the board | Frame rate and free memory with everything running for an hour |
 

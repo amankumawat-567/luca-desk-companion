@@ -1,0 +1,42 @@
+"""Settings, read from the environment or from .env. A missing one stops the start-up."""
+
+import sys
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field, SecretStr, ValidationError, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_ignore_empty=True, extra="ignore")
+
+    device_token: SecretStr
+    owner_token: SecretStr
+    link_secret: SecretStr
+    google_api_key: SecretStr = Field(min_length=1)
+    tavily_api_key: SecretStr | None = None
+
+    voice_model: str = "gemini-4-live"
+    voice_model_backup: str = "gemini-3.8-live"
+    voice: str = "Zephyr"
+    # Google's needs a paid key: with a free one it ends every conversation at the start.
+    web_search: Literal["tavily", "google"] = "tavily"
+    data_file: Path = Path("data/luca.db")
+    pretend_tools: bool = False
+
+    @field_validator("device_token", "owner_token", "link_secret")
+    @classmethod
+    def long_enough(cls, value: SecretStr) -> SecretStr:
+        if len(value.get_secret_value()) < 32:
+            raise ValueError("must be at least 32 characters; make one with: openssl rand -hex 32")
+        return value
+
+
+def load_settings() -> Settings:
+    try:
+        return Settings()
+    except ValidationError as problems:
+        # Names only: the values are secrets.
+        lines = [f"  {str(e['loc'][0]).upper()}: {e['msg']}" for e in problems.errors(include_input=False)]
+        sys.exit("The helper cannot start. Check helper/.env:\n" + "\n".join(lines))
