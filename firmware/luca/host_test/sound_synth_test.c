@@ -1,9 +1,9 @@
-// Compares the synth with the PRD's finished recordings. From this folder:
-//   cc -O2 -I../main -o /tmp/synth_test sound_synth_test.c ../main/sound_synth.c -lm && /tmp/synth_test
+// Compares the synth with the finished recordings in docs/sounds. From this folder:
+//   cc -O2 -I../main -o /tmp/synth_test sound_synth_test.c ../main/sound/sound_synth.c -lm && /tmp/synth_test
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
-#include "sound_synth.h"
+#include "sound/sound_synth.h"
 
 int main(void) {
   struct { const char *file; const luca_sound_t *snd; } all[] = {

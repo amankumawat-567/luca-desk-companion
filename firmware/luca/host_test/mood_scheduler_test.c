@@ -1,8 +1,7 @@
-// Host-side test for mood_scheduler.c's M3 pass criterion: "Over 1,000
-// simulated changes, each mood is within 3 points of its set chance."
-// Pure logic, no ESP-IDF/LVGL — compiles and runs on a dev machine:
+// Checks that over 1,000 changes each mood comes up within 3 points of its
+// set chance.
 //
-//   cc -I../main -o /tmp/mood_scheduler_test mood_scheduler_test.c ../main/mood_scheduler.c
+//   cc -I../main -o /tmp/mood_scheduler_test mood_scheduler_test.c ../main/face/mood_scheduler.c
 //   /tmp/mood_scheduler_test
 //
 // mood_scheduler_tick() sets s->mood to the newly rolled value even when it
@@ -12,7 +11,7 @@
 // the "did it change" subset.
 #include <stdio.h>
 #include <stdlib.h>
-#include "mood_scheduler.h"
+#include "face/mood_scheduler.h"
 
 int main(void) {
   srand(42);  // deterministic across runs

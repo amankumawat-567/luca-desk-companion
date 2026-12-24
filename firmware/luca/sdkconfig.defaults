@@ -1,4 +1,4 @@
-# Cheeko Gotchi hardware test defaults
+# Cheeko Gotchi v1.2: ESP32-S3 with 16 MB of flash
 CONFIG_IDF_TARGET="esp32s3"
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_ESPTOOLPY_FLASHSIZE="16MB"

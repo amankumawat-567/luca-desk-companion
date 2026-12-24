@@ -1,6 +1,6 @@
-//   cc -I../main -o /tmp/clock_test clock_test.c ../main/clock.c && /tmp/clock_test
+//   cc -I../main -o /tmp/clock_test clock_test.c ../main/time/clock.c && /tmp/clock_test
 #include <stdio.h>
-#include "clock.h"
+#include "time/clock.h"
 
 static int failed;
 static void check(int y, int mo, int d, int h, int mi, clock_field_t f, int step, int y2, int mo2, int d2, int h2, int mi2) {

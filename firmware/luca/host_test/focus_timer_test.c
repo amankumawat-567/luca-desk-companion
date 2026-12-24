@@ -1,6 +1,6 @@
-//   cc -I../main -o /tmp/timer_test focus_timer_test.c ../main/focus_timer.c && /tmp/timer_test
+//   cc -I../main -o /tmp/timer_test focus_timer_test.c ../main/time/focus_timer.c && /tmp/timer_test
 #include <stdio.h>
-#include "focus_timer.h"
+#include "time/focus_timer.h"
 
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failed = 1; } } while (0)
 
@@ -28,7 +28,7 @@ int main(void) {
   }
   int64_t took = now - 1000 - paused_for;
   CHECK(ended == TIMER_FOCUS && t.phase == TIMER_READY);
-  CHECK(took >= 25 * 60000 && took < 25 * 60000 + 100);  // S2: under 1s of drift
+  CHECK(took >= 25 * 60000 && took < 25 * 60000 + 100);  // no drift
   printf("focus_timer: %s\n", failed ? "FAIL" : "OK");
   return failed;
 }

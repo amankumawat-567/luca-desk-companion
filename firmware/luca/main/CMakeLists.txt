@@ -1,12 +1,16 @@
+# Includes are written from this folder: #include "face/dice.h".
+# Every .c file below it is built; after adding one, run: idf.py reconfigure
+file(GLOB_RECURSE SOURCES "${CMAKE_CURRENT_LIST_DIR}/*.c")
+
 idf_component_register(
-    SRCS "cheeko_luca.c" "eye_model.c" "eye_draw.c" "anim_timeline.c" "mood_scheduler.c" "mood_player.c" "shake_detector.c" "gesture.c" "focus_timer.c" "clock.c" "wifi_time.c" "fonts/luca_digits_82.c" "fonts/luca_digits_72.c" "settings.c" "ui.c" "zzz.c" "dice.c" "sound_synth.c"
+    SRCS ${SOURCES}
     INCLUDE_DIRS "."
     REQUIRES driver esp_lcd esp_timer esp_lcd_jd9853 esp_lvgl_port lvgl nvs_flash esp_wifi esp_netif esp_event esp_http_server lwip
-    EMBED_TXTFILES "setup.html"
+    EMBED_TXTFILES "time/setup.html"
 )
 
 # idf.py -DLUCA_SELFTEST=1 build — runs a script instead of waiting for
-# touches (2: only its timer part); see cheeko_luca.c.
+# touches (2: only its timer part); see app/selftest.c.
 if(LUCA_SELFTEST)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE LUCA_SELFTEST=${LUCA_SELFTEST})
 endif()

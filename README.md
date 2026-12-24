@@ -52,11 +52,11 @@ The board's microphones, Bluetooth and extra memory (PSRAM) aren't used.
 
 ### If your board behaves differently
 
-Three things on the unit Luca was built on differ from the board's own notes, or belong to that unit. All are in [`cheeko_luca.c`](firmware/luca/main/cheeko_luca.c):
+Three things on the unit Luca was built on differ from the board's own notes, or belong to that unit. All are in [`firmware/luca/main/board`](firmware/luca/main/board/):
 
-- **Red and blue swapped?** This unit's panel is RGB, not BGR. Change `rgb_endian`.
-- **Power button does nothing?** It's on GPIO 1 here, not GPIO 3 as documented. Change `PIN_POWER_KEY`.
-- **Touches land in the wrong place?** The touch calibration in `touch_read()` was measured on this unit. [`firmware/hardware_test`](firmware/hardware_test/) can measure yours.
+- **Red and blue swapped?** This unit's panel is RGB, not BGR. Change `rgb_endian` in `display.c`.
+- **Power button does nothing?** It's on GPIO 1 here, not GPIO 3 as documented. Change `PIN_POWER_KEY` in `pins.h`.
+- **Touches land in the wrong place?** The touch calibration in `touch.c` was measured on this unit. [`firmware/hardware_test`](firmware/hardware_test/) can measure yours.
 
 ## Using Luca
 
@@ -93,17 +93,27 @@ Flashing replaces the firmware that came with the board.
 
 Every expression is one shape, a rounded rectangle with movable lids, under different numbers. Moods are formulas over time rather than stored pictures, and each change blends from whatever is on screen, so any animation can interrupt another without a jump.
 
-| In [`firmware/luca/main`](firmware/luca/main/) | |
-| --- | --- |
-| `cheeko_luca.c` | Board setup, pages, and the main loop |
-| `mood_player.c`, `mood_scheduler.c` | Moods, reactions, and what takes priority |
-| `eye_draw.c`, `dice.c`, `zzz_draw.h` | Drawing |
-| `ui.c`, `theme.h` | Text, settings pages and colours |
-| `gesture.c`, `shake_detector.c` | Telling pats from swipes, and shakes from desk bumps |
-| `sound_synth.c`, `luca_sounds.h` | Sounds, as lists of notes |
-| `focus_timer.c`, `clock.c`, `wifi_time.c` | Time |
+The code is in [`firmware/luca/main`](firmware/luca/main/), one folder per subject:
 
-Most of it doesn't depend on the board, so it has tests that run on a computer. Each file in [`host_test`](firmware/luca/host_test/) starts with the command to run it. `ui_preview.c` draws the screens with the real code; that's where the pictures above come from.
+| Folder | |
+| --- | --- |
+| `app` | Pages, settings and reactions |
+| `board` | The hardware: screen, touch, speaker, motion, buttons |
+| `face` | Moods, animation and drawing |
+| `input` | Telling pats from swipes, and shakes from desk bumps |
+| `sound` | Sounds, as lists of notes |
+| `time` | Clock, focus timer and Wi-Fi time |
+| `ui` | Text, settings pages and colours |
+
+## Contributing
+
+Issues and pull requests are welcome. [Finding your way around](firmware/luca/main/README.md) says where to look for what, and what to check before sending a change.
+
+Most of the code doesn't depend on the board, so its tests run on a computer:
+
+```bash
+firmware/luca/host_test/run.sh
+```
 
 ## Credits
 

@@ -1,13 +1,13 @@
 // Draws every settings page on a computer with the real UI code and LVGL, as
-// PPM files, to compare with the PRD. Needs LVGL built for the host with
+// PPM files. Needs LVGL built for the host with
 // LV_CONF_SKIP, LV_COLOR_DEPTH=16 and the fonts sdkconfig.defaults turns on.
 #include <stdio.h>
 #include <string.h>
-#include "eye_model.h"
-#include "mood_player.h"
-#include "theme.h"
-#include "ui.h"
-#include "zzz.h"
+#include "face/eye_model.h"
+#include "face/mood_player.h"
+#include "ui/theme.h"
+#include "ui/ui.h"
+#include "face/zzz.h"
 
 static uint16_t fb[240][296];
 static uint8_t draw_buf[296 * 240 * 2] __attribute__((aligned(4)));

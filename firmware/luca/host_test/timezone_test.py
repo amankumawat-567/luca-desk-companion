@@ -2,7 +2,7 @@
 # hour for this year. Needs node:  python3 timezone_test.py
 import datetime, os, pathlib, re, subprocess, time, zoneinfo
 
-html = (pathlib.Path(__file__).parent / "../main/setup.html").read_text()
+html = (pathlib.Path(__file__).parent / "../main/time/setup.html").read_text()
 js = re.search(r"function posixTZ\(\)\{.*?\n\}\n", html, re.S).group(0) + "console.log(posixTZ())"
 year = datetime.date.today().year
 start = int(datetime.datetime(year, 1, 1, tzinfo=datetime.timezone.utc).timestamp())

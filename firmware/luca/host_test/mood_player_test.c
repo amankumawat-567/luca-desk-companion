@@ -1,12 +1,12 @@
-// Host-side checks of the reaction rules and of M1's "any animation can
+// Host-side checks of the reaction rules and of "any animation can
 // interrupt any other with no jump".
 //
-//   cc -I../main -o /tmp/player_test mood_player_test.c ../main/mood_player.c \
-//      ../main/mood_scheduler.c ../main/anim_timeline.c -lm
+//   cc -I../main -o /tmp/player_test mood_player_test.c ../main/face/mood_player.c \
+//      ../main/face/mood_scheduler.c ../main/face/anim_timeline.c -lm
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include "mood_player.h"
+#include "face/mood_player.h"
 
 static int failed;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failed = 1; } } while (0)

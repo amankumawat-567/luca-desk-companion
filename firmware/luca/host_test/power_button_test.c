@@ -1,6 +1,6 @@
 //   cc -I../main -o /tmp/power_test power_button_test.c && /tmp/power_test
 #include <stdio.h>
-#include "power_button.h"
+#include "input/power_button.h"
 
 // Holds the button from `from` to `to` ms, polled every 30ms; counts presses.
 static int run(int from, int to) {

@@ -1,0 +1,148 @@
+#include "app/app.h"
+
+#include <stdlib.h>
+#include "board/buttons.h"
+#include "board/display.h"
+#include "board/speaker.h"
+#include "esp_log.h"
+#include "esp_lvgl_port.h"
+#include "esp_random.h"
+#include "face/anim_timeline.h"
+#include "time/clock.h"
+
+static const char *TAG = "luca";
+
+#define VOLUME_SHOW_MS 1500
+
+app_t app = {.page = PAGE_FACE, .set_page = SET_NONE};
+
+static bool s_volume_shown;
+static uint32_t s_volume_shown_ms;
+
+void react_to_pat(uint32_t now_ms) {
+  mood_t was = mood_player_pat(&app.mood, now_ms);
+  if (was == MOOD_ASLEEP) sound_play(&SND_WAKE);
+  else if (was == MOOD_SAD) sound_play(&SND_COMFORT);
+  else sound_play_pat();
+  ESP_LOGI(TAG, "pat");
+}
+
+void react_to_shake(uint32_t now_ms) {
+  mood_player_shake(&app.mood, now_ms);
+  sound_play(&SND_DIZZY);
+  ESP_LOGI(TAG, "shake");
+}
+
+void roll_dice(uint32_t now_ms) {
+  for (int i = 0; i < 2; i++) app.dice[i] = 1 + (int)(esp_random() % 6);
+  app.dice_t0_ms = now_ms;
+  mood_player_stay_awake(&app.mood, now_ms);
+  sound_play(&SND_DICE);
+  ESP_LOGI(TAG, "dice %d %d", app.dice[0], app.dice[1]);
+}
+
+void change_volume(int step, uint32_t now_ms) {
+  int v = app.settings.volume + step;
+  if (v >= 0 && v <= VOLUME_MAX) app.settings.volume = (uint8_t)v;
+  s_volume_shown = true;
+  s_volume_shown_ms = now_ms;
+  mood_player_stay_awake(&app.mood, now_ms);
+  app.settings_used_ms = now_ms;
+  if (lvgl_port_lock(0)) {
+    ui_volume_show(app.settings.volume);
+    lvgl_port_unlock();
+  }
+  speaker_set_volume(app.settings.volume);
+  sound_play(&SND_TAP);
+  ESP_LOGI(TAG, "volume %d", app.settings.volume);
+}
+
+// Once Luca has fallen asleep from being left alone, the light fades over 3s;
+// anything that wakes it brings the light straight back.
+static void night_tick(uint32_t now_ms) {
+  static uint32_t t0;
+  static float was;
+  const bool night =
+      view_current() == VIEW_FACE && app.mood.playing == MOOD_ASLEEP && mood_player_left_alone(&app.mood, now_ms);
+  if (night != app.night) {
+    app.night = night;
+    t0 = now_ms;
+    ESP_LOGI(TAG, "night %d", night);
+  }
+  const float dim = night ? anim_go((float)(now_ms - t0), 0, 3000) : 0.0f;
+  if (dim != was) backlight_set(app.settings.brightness, dim);
+  was = dim;
+}
+
+static void power_pressed(uint32_t now_ms) {
+  const bool was_night = app.night;
+  mood_player_stay_awake(&app.mood, now_ms);
+  if (was_night) react_to_pat(now_ms);             // just wakes it
+  else if (app.alert) alert_end(PAGE_FACE, now_ms);  // enough: no break, no fuss
+  else settings_open(settings_are_open() ? SET_NONE : SET_BRIGHTNESS, now_ms);
+}
+
+void app_init(uint32_t now_ms) {
+  srand(esp_random());  // a different sequence of moods every boot
+  app.settings = settings_load();
+  speaker_set_volume(app.settings.volume);
+  if (lvgl_port_lock(0)) {
+    view_create();
+    view_apply_theme();
+    mood_player_init(&app.mood, now_ms);
+    settings_apply_mood(now_ms);
+    mood_player_tick(&app.mood, now_ms);
+    view_draw(now_ms);
+    lvgl_port_unlock();
+  }
+}
+
+void app_frame(bool touched, int x, int y, bool shaken, uint32_t now_ms) {
+  const button_events_t buttons = buttons_poll(touched, now_ms);
+  if (buttons.power) power_pressed(now_ms);
+  if (buttons.volume) change_volume(buttons.volume, now_ms);
+
+  if (touched) mood_player_stay_awake(&app.mood, now_ms);
+  timer_tick(now_ms);
+
+  gesture_type_t g = gesture_poll(&app.gesture, touched, x, y, now_ms);
+  const view_t view = view_current();
+  if (view == VIEW_ALERT) {
+    if (g == GESTURE_TAP || g >= GESTURE_SWIPE_UP || shaken) alert_answer(now_ms);
+  } else if (settings_are_open()) {
+    settings_touch(touched, x, g, now_ms);
+  } else if (g == GESTURE_SWIPE_LEFT || g == GESTURE_SWIPE_RIGHT) {
+    int page = (int)app.page + (g == GESTURE_SWIPE_LEFT ? 1 : -1);
+    if (page >= 0 && page < PAGE_COUNT) view_go_to((page_t)page, now_ms);
+  } else if (view == VIEW_TIMER) {
+    timer_gesture(g, now_ms);
+  } else if (view == VIEW_DICE) {
+    if (shaken) roll_dice(now_ms);
+  } else if (view == VIEW_CLOCK && !clock_is_set() && g == GESTURE_TAP) {
+    settings_open(SET_TIME, now_ms);
+  } else {
+    if (g == GESTURE_PRESS) mood_player_press(&app.mood, now_ms);
+    if (g == GESTURE_PRESS_CANCEL) mood_player_press_cancel(&app.mood);
+    if (g == GESTURE_TAP) react_to_pat(now_ms);
+    if (shaken) react_to_shake(now_ms);
+  }
+  // Left alone long enough to fall asleep: do it on the face.
+  if (app.page != PAGE_FACE && mood_player_left_alone(&app.mood, now_ms)) view_go_to(PAGE_FACE, now_ms);
+
+  if (s_volume_shown && now_ms - s_volume_shown_ms >= VOLUME_SHOW_MS && lvgl_port_lock(0)) {
+    ui_volume_hide();
+    s_volume_shown = false;
+    lvgl_port_unlock();
+  }
+  settings_tick(&app.settings, now_ms);
+  night_tick(now_ms);
+#ifdef LUCA_SELFTEST
+  selftest_tick(now_ms);
+#endif
+
+  mood_player_tick(&app.mood, now_ms);
+  if (lvgl_port_lock(0)) {
+    view_draw(now_ms);
+    lvgl_port_unlock();
+  }
+}

@@ -1,8 +1,8 @@
 // Replays touches recorded on the device, in the touch chip's raw axes (x
 // grows rightwards and y downwards, as on screen).
-//   cc -I../main -o /tmp/gesture_test gesture_test.c ../main/gesture.c && /tmp/gesture_test
+//   cc -I../main -o /tmp/gesture_test gesture_test.c ../main/input/gesture.c && /tmp/gesture_test
 #include <stdio.h>
-#include "gesture.h"
+#include "input/gesture.h"
 
 typedef struct { int t, x, y; } pt;
 static const struct { gesture_type_t want; pt p[10]; int n; } REC[] = {

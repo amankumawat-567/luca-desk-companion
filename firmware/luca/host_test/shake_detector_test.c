@@ -1,11 +1,11 @@
 // Synthetic check of shake_detector.c: hand shakes fire, desk bumps don't.
-// It proves the logic, not the thresholds; M5 itself is judged on the device.
+// It proves the logic, not the thresholds; real shakes are judged on the device.
 //
-//   cc -I../main -o /tmp/shake_test shake_detector_test.c ../main/shake_detector.c -lm
+//   cc -I../main -o /tmp/shake_test shake_detector_test.c ../main/input/shake_detector.c -lm
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include "shake_detector.h"
+#include "input/shake_detector.h"
 
 static float noise(void) { return (float)(rand() % 41) - 20.0f; }
 
