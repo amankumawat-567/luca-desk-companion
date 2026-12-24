@@ -76,6 +76,11 @@ async def test_only_stations_that_answer_are_offered() -> None:
     assert [(s.id, s.url) for s in found] == [("moved", "http://moved.example/new")]
 
 
+async def test_old_hindi_songs_are_hindi() -> None:
+    radio = Radio(web({"hindi": [row("h", "Hindi Gold", tags="hindi")]}), outside_only=False)
+    assert [s.id for s in await radio.find("old hindi songs", "style")] == ["h"]
+
+
 async def test_a_style_of_two_words_falls_back_to_one() -> None:
     radio = Radio(web({"piano": [row("p", "Piano", tags="piano")]}), outside_only=False)
     assert [s.id for s in await radio.find("relaxing piano", "style")] == ["p"]

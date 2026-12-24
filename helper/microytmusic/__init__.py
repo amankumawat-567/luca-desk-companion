@@ -53,6 +53,7 @@ class YouTubeMusic:
         self._api: YTMusic | None = None
         self._links: dict[str, _Link] = {}
         self._one_at_a_time = asyncio.Lock()
+        self.problem = ""  # what YouTube last said when it refused
 
     # Finding
     async def songs(self, query: str) -> list[Song]:
@@ -97,7 +98,12 @@ class YouTubeMusic:
             now = time.monotonic()
             self._links = {k: v for k, v in self._links.items() if v.until > now}
             if id not in self._links:
-                self._links[id] = await asyncio.to_thread(_find_link, id)
+                try:
+                    self._links[id] = await asyncio.to_thread(_find_link, id)
+                except SongFailed as e:
+                    self.problem = str(e)
+                    raise
+                self.problem = ""
             return self._links[id]
 
     async def stream(self, id: str, at: float = 0) -> AsyncIterator[bytes]:
@@ -183,6 +189,7 @@ def _find_link(id: str) -> _Link:
     if shutil.which("deno"):
         ways.append({})  # whatever yt-dlp thinks best
     options = {"quiet": True, "no_warnings": True, "noprogress": True, "format": FORMATS, "socket_timeout": 8}
+    why = ""
     for way in ways:
         try:
             with yt_dlp.YoutubeDL({**options, **way, "logger": _Silent()}) as ytdl:
@@ -190,9 +197,9 @@ def _find_link(id: str) -> _Link:
             headers = dict(found.get("http_headers") or {})
             return _Link(found["url"], headers, found.get("filesize"), time.monotonic() + KEEP_LINK_S)
         except Exception as e:  # the same: another site's inner workings
-            why = "not a bot" if "not a bot" in str(e) else type(e).__name__
+            why = re.sub(r"\s+", " ", str(e)).removeprefix("ERROR: ")[:160]
             log.warning("no link: %s", why)
-    raise SongFailed("YouTube does not give that song.")
+    raise SongFailed(why)
 
 
 class _Silent:

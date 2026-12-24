@@ -55,7 +55,7 @@ class Radio:
         plain = " ".join(re.sub(r"\b(radio|stations?|music|songs?|fm)\b", " ", said.lower()).split())
         words = [w for w in plain.split() if len(w) > 3]
         tries = [[said, plain] if plain and plain != said.lower() else [said]]
-        if kind == "style" and len(words) > 1:  # "relaxing piano" may only be under piano
+        if kind == "style" and words and words != [plain]:  # "old hindi" may only be under hindi
             tries.append(words[-3:])
         found_some = False
         async with httpx.AsyncClient(headers=WHO, transport=self._transport, timeout=SEARCH_S) as web:

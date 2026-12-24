@@ -61,6 +61,10 @@ class Songs:
         except Exception as e:
             raise SongsFailed("YouTube does not give that song.") from e
 
+    @property
+    def problem(self) -> str:
+        return str(getattr(self._service, "problem", ""))
+
     def forget(self, song: Song) -> None:
         self._service.forget(song.id)
 

@@ -181,6 +181,7 @@ def create_app(
             "online": luca is not None,
             "luca": luca.status() if luca else None,
             "usage": await store.usage(),
+            "songs": (all_songs.problem or "ok") if all_songs else "not installed",
         }
 
     app.include_router(routes(owner, memory, store, signed_in))

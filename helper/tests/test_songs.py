@@ -12,6 +12,8 @@ from app.main import create_app
 from app.music.dj import Dj, MusicFailed
 from app.music.songs import Songs
 from app.store.sqlite import SqliteStore
+from app.tools.base import ToolFailed
+from app.tools.core import music
 from tests.scripted import settings, until
 from tests.test_music import FakeLuca, FakeRadio
 
@@ -143,3 +145,19 @@ def test_skipping_drops_whole_frames() -> None:
     out = b"".join(skip.feed(frames[i : i + 33]) for i in range(0, len(frames), 33))
     assert len(out) % size == 0 and out[:7] == head and out[7] == 44  # 44 frames of 46 ms
     assert skip_class(0).feed(b"x") == b"x"
+
+
+async def test_radio_like_it_when_a_song_cannot_be_had(tmp_path: Path) -> None:
+    dj, _, _ = dj_with(tmp_path, dead="a a+")
+    luca = FakeLuca(dj)
+
+    class Around:
+        send = staticmethod(luca.send)
+
+        def end_soon(self) -> None: ...
+
+    tool = music(dj)
+    args = tool.args(action="play", query="a", kind="song", instead="bollywood")
+    assert "BOLLYWOOD" in await tool.run(args, Around())  # type: ignore[arg-type]
+    with pytest.raises(ToolFailed):
+        await tool.run(tool.args(action="play", query="a", kind="song"), Around())  # type: ignore[arg-type]

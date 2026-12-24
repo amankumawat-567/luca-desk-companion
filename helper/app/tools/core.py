@@ -3,7 +3,7 @@
 from typing import Any, Literal
 
 import httpx
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
 from app.device.messages import MoodNudge, ShowFace
 from app.memory.memory import Memory
@@ -215,6 +215,9 @@ def tavily_search(key: str) -> Tool[SearchArgs]:
 
 
 class MusicArgs(Args):
+    # The model leaves out what it may, and then there is no radio to go over to.
+    model_config = ConfigDict(json_schema_extra={"required": ["action", "query", "kind", "instead"]})
+
     action: Literal["play", "pause", "resume", "next", "stop"]
     query: str = Field(
         default="", max_length=100, description="For play: what to look for, in English letters"
@@ -223,7 +226,14 @@ class MusicArgs(Args):
         default="style",
         description="For play. song: one song by name, and its artist if known; songs like it follow. "
         "artist: songs by them. album: a film's or band's album. station: a radio station by name. "
-        "style: radio with a genre, mood or language, when no song, artist or album was named",
+        "style: radio, when no song, artist or album was named. Then query is a genre or language in one "
+        "or two words; for a mood, name a genre that fits it, such as ballads or ambient",
+    )
+    instead: str = Field(
+        default="",
+        max_length=40,
+        description="For song, artist and album: one or two words for radio like it, should the song not be "
+        "had, such as bollywood, rock or jazz",
     )
 
 
@@ -238,7 +248,21 @@ def music(dj: Dj) -> Tool[MusicArgs]:
             if args.action == "next":
                 playing = await dj.next(around.send)
             else:
-                playing = await dj.play(args.query.strip() or "pop", args.kind, around.send)
+                try:
+                    playing = await dj.play(args.query.strip() or "pop", args.kind, around.send)
+                except MusicFailed as e:
+                    if args.kind in ("station", "style"):
+                        raise
+                    if not args.instead.strip():
+                        raise ToolFailed(
+                            f"{e} Call music again now, without asking, with kind style and a genre like it."
+                        ) from e
+                    station = await dj.play(args.instead.strip(), "style", around.send)
+                    around.end_soon()
+                    return (
+                        f"The song could not be had, so radio like it plays instead: {station}. Say both in "
+                        "one short sentence, and nothing else: the music waits for you."
+                    )
         except MusicFailed as e:
             raise ToolFailed(str(e)) from e
         around.end_soon()
