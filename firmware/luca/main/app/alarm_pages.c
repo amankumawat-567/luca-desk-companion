@@ -26,7 +26,7 @@ typedef struct {
 
 static uint32_t s_used_ms, s_ring_t0_ms;
 
-static void save(void) {
+void alarms_save(void) {
   static saved_t s;
   memset(&s, 0, sizeof(s));
   s.version = SAVED_VERSION;
@@ -57,7 +57,7 @@ void alarms_load(void) {
 }
 
 void alarms_open(alarm_page_t page, uint32_t now_ms) {
-  if (app.alarm_page == ALARM_PAGE_EDIT && page != ALARM_PAGE_EDIT) save();
+  if (app.alarm_page == ALARM_PAGE_EDIT && page != ALARM_PAGE_EDIT) alarms_save();
   app.alarm_page = page;
   s_used_ms = now_ms;
   view_show(now_ms);
@@ -93,7 +93,7 @@ static void list_touch(gesture_type_t g, uint32_t now_ms) {
       open_edit(alarm_add(&app.alarms, &a), now_ms);
     } else if (ui_alarm_on_switch(app.gesture.press_x)) {
       app.alarms.at[i].on = !app.alarms.at[i].on;
-      save();
+      alarms_save();
     } else {
       open_edit(i, now_ms);
     }
@@ -188,7 +188,7 @@ void alarm_tick(uint32_t now_ms) {
     wifi_time_stop_setup();
     app.set_page = SET_NONE;
     app.alarm_page = ALARM_PAGE_NONE;
-    save();
+    alarms_save();
     view_show(now_ms);
   } else if (e == ALARM_MISSED) {
     ESP_LOGI(TAG, "missed");

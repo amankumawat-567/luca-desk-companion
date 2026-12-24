@@ -43,6 +43,8 @@ class State(Message):
     page: Short | None = None
     mood: Short | None = None
     volume: int | None = Field(default=None, ge=0, le=100)
+    brightness: int | None = Field(default=None, ge=0, le=100)
+    theme: Short | None = None
     quiet: bool | None = None
     timers: list[Timer] = Field(default=[], max_length=8)
     alarms: list[Alarm] = Field(default=[], max_length=8)

@@ -145,10 +145,11 @@ int main(int argc, char **argv) {
   w.state = WIFI_TIME_JOINING; strcpy(w.ssid, "Home network"); ui_wifi_set(&w); save(dir, "w_join");
   w.state = WIFI_TIME_OK; ui_wifi_set(&w); save(dir, "w_ok");
   w.state = WIFI_TIME_FAILED; w.problem = "Wrong password?"; strcpy(w.ssid, "A very long network name 5GHz"); ui_wifi_set(&w); save(dir, "w_fail");
-  static const struct { const char *name; bool on; voice_ui_t state; } V[] = {
-      {"y_off", false, VOICE_UI_OFF}, {"y_on", true, VOICE_UI_LISTENING}, {"y_heard", true, VOICE_UI_HEARD}};
-  for (int i = 0; i < 3; i++) {
-    ui_settings_show(SET_VOICE, &s, true); ui_voice_set(V[i].on, V[i].state); save(dir, V[i].name);
+  static const struct { const char *name; int listen; voice_ui_t state; } V[] = {
+      {"y_off", LISTEN_OFF, VOICE_UI_OFF}, {"y_name", LISTEN_NAME, VOICE_UI_NAME}, {"y_talk", LISTEN_TALK, VOICE_UI_TALK},
+      {"y_nohelper", LISTEN_TALK, VOICE_UI_NO_HELPER}};
+  for (int i = 0; i < 4; i++) {
+    ui_settings_show(SET_VOICE, &s, true); ui_voice_set(V[i].listen, V[i].state); save(dir, V[i].name);
   }
   ui_settings_show(SET_NONE, &s, true);
   static uint8_t el[EAR_BYTES] __attribute__((aligned(4))), er[EAR_BYTES] __attribute__((aligned(4)));
@@ -222,5 +223,23 @@ int main(int argc, char **argv) {
   eye_set_die(&l, &a); eye_set_die(&r, &b); ui_dice_show(DICE_UI_LANDED, 8); save(dir, "n_dice");
   ui_dice_show(DICE_UI_NONE, 0); ui_dice_corner(0); eye_show(&l, false); eye_show(&r, false);
   ui_settings_show(SET_QUIET, &s, true); ui_quiet_set(true); save(dir, "n_quiet");
+  ui_settings_show(SET_NONE, &s, true);
+  static const char *const Q[] = {"Send to Priya?", "Send to Priya: running ten minutes late, start without me",
+      "Send to Priya: I am running late because the train stopped again, so please start without me, order me a coffee "
+      "and a sandwich, keep the seat next to the window if you can, and tell Sam that the slides are in the shared folder"};
+  for (int i = 0; i < 3; i++) {
+    ui_question_set(Q[i]); ui_question_show(true, THEMES[0].eye);
+    eye_show(&l, !ui_question_is_long()); eye_show(&r, !ui_question_is_long());
+    eye_place(&l, 120, 62, 1); eye_place(&r, 176, 62, 1);
+    face_params_t f = face_params_neutral(); eye_set_params(&l, &f.l); eye_set_params(&r, &f.r);
+    char name[16]; snprintf(name, sizeof name, "q_%d", i); save(dir, name);
+  }
+  ui_question_show(false, 0);
+  face_params_t shut = face_params_neutral(); shut.l.h *= 0.16f; shut.r.h *= 0.16f;
+  eye_show(&l, true); eye_show(&r, true); eye_place(&l, 96, 96, 2); eye_place(&r, 200, 96, 2);
+  eye_set_params(&l, &shut.l); eye_set_params(&r, &shut.r);
+  ui_sorry("Try me in a minute"); save(dir, "s_minute");
+  ui_sorry("I've run out of talk for now"); save(dir, "s_limit");
+  ui_sorry(NULL);
   return 0;
 }

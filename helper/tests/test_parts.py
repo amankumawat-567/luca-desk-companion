@@ -172,7 +172,7 @@ def test_context_is_small_and_true() -> None:
     ):
         assert part in text
     assert len(text) / 4 < 600  # tokens, roughly
-    assert len(json.dumps([t.declaration() for t in CORE])) / 4 < 600
+    assert len(json.dumps([t.declaration() for t in CORE])) / 4 < 1200
 
 
 def test_reading_googles_messages() -> None:

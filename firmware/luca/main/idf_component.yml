@@ -12,3 +12,5 @@ dependencies:
   espressif/gmf_core: "~1.0"
   espressif/gmf_io: "1.0.0"
   espressif/media_lib_sal: "~1.0"
+  # The connection to the helper.
+  espressif/esp_websocket_client: "~1.9.0"

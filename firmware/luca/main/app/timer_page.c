@@ -10,6 +10,7 @@ static const char *TAG = "luca-timer";
 
 void timer_start(timer_phase_t phase, uint32_t now_ms) {
   int minutes = phase == TIMER_FOCUS ? app.settings.focus_min : app.settings.break_min;
+  app.timer_label[0] = 0;
   focus_timer_start(&app.timer, phase, minutes * 60000, now_ms);
   sound_play(&SND_FOCUS_START);
   ESP_LOGI(TAG, "timer: %s, %d min", phase == TIMER_FOCUS ? "focus" : "break", minutes);
@@ -17,6 +18,7 @@ void timer_start(timer_phase_t phase, uint32_t now_ms) {
 
 void timer_start_plain(int32_t ms, uint32_t now_ms) {
   if (ms <= 0 || ms > TIMER_MAX_MS) return;
+  app.timer_label[0] = 0;
   focus_timer_start(&app.timer, TIMER_PLAIN, ms, now_ms);
   sound_play(&SND_FOCUS_START);
   ESP_LOGI(TAG, "timer: plain, %ld s", (long)(ms / 1000));

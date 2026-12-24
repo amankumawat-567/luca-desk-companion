@@ -63,7 +63,8 @@ static lv_obj_t *s_set_hhmm, *s_set_day, *s_set_month, *s_set_year;
 typedef struct {
   lv_obj_t *track, *knob;
 } switch_t;
-static switch_t s_voice, s_quiet;
+static switch_t s_quiet;
+static lv_obj_t *s_voice_tile[3], *s_voice_name[3];
 static lv_obj_t *s_voice_state, *s_quiet_state;
 static lv_obj_t *s_corner, *s_corner_dot[2];
 
@@ -299,31 +300,53 @@ void ui_quiet_set(bool on) {
   was = on;
   was_color = s_eye_color;
   flip(&s_quiet, on);
-  lv_label_set_text(s_quiet_state, on ? "No other sounds" : "Off");
+  lv_label_set_text(s_quiet_state, on ? "No chirps" : "Off");
 }
+
+#define VOICE_Y 70
+#define VOICE_H 84
 
 static void create_voice(lv_obj_t *page) {
-  text(page, SLIDER_X, 80, LV_TEXT_ALIGN_LEFT, WAKE_WORD_PHRASE);
-  s_voice = create_switch(page);
-  s_voice_state = text(page, SLIDER_X, 128, LV_TEXT_ALIGN_LEFT, "");
-  lv_obj_t *power = text(page, SLIDER_X, 176, LV_TEXT_ALIGN_LEFT, "Works best\nplugged in");
-  lv_obj_set_style_text_color(power, lv_color_hex(COLOR_TEXT_QUIET), 0);
+  static const char *const NAMES[] = {"Off", "Name", "Talk"};
+  text(page, TILE_X + 8, 52, LV_TEXT_ALIGN_LEFT, "Listening");
+  for (int i = 0; i < 3; i++) {
+    s_voice_tile[i] = box(page, TILE_X + TILE_STEP_X * i, VOICE_Y, TILE_W, VOICE_H, 16);
+    s_voice_name[i] = text(page, TILE_X + TILE_STEP_X * i + TILE_W / 2, VOICE_Y + 50, LV_TEXT_ALIGN_CENTER, NAMES[i]);
+    lv_obj_set_style_text_letter_space(s_voice_name[i], -2, 0);  // "Name" only just fits
+  }
+  s_voice_state = text(page, TILE_X + 8, 186, LV_TEXT_ALIGN_LEFT, "");
+  lv_obj_set_style_text_font(s_voice_state, &lv_font_montserrat_14, 0);
+  lv_obj_set_style_text_line_space(s_voice_state, 4, 0);
+  lv_obj_set_y(s_voice_state, 172);
+  lv_obj_set_style_text_color(s_voice_state, lv_color_hex(COLOR_TEXT_QUIET), 0);
 }
 
-void ui_voice_set(bool on, voice_ui_t state) {
-  static const char *const SAYS[] = {[VOICE_UI_OFF] = "Not listening",
-                                     [VOICE_UI_LISTENING] = "Listening",
+void ui_voice_set(int listen, voice_ui_t state) {
+  static const char *const SAYS[] = {[VOICE_UI_OFF] = "The microphones are off",
+                                     [VOICE_UI_NAME] = "Looks up when it hears\n\"" WAKE_WORD_PHRASE "\"",
+                                     [VOICE_UI_TALK] = "Uses Wi-Fi after it\nhears its name",
+                                     [VOICE_UI_NO_HELPER] = "Needs a helper: add it\nwhen you set up Wi-Fi",
+                                     [VOICE_UI_WRONG_TOKEN] = "The helper says the\ntoken is wrong",
+                                     [VOICE_UI_STARTING] = "Starting...",
                                      [VOICE_UI_HEARD] = "Heard you!",
-                                     [VOICE_UI_PAUSED] = "Starting...",
                                      [VOICE_UI_FAILED] = "Can't listen"};
   static int was = -1;
   static uint32_t was_color;
-  const int now = state * 2 + on;
+  const int now = state * 3 + listen;
   if (now == was && s_eye_color == was_color) return;
   was = now;
   was_color = s_eye_color;
-  flip(&s_voice, on);
+  for (int i = 0; i < 3; i++) {
+    paint(s_voice_tile[i], i == listen ? s_eye_color : COLOR_TRACK);
+    lv_obj_set_style_text_color(s_voice_name[i], lv_color_hex(i == listen ? COLOR_BG : COLOR_TEXT), 0);
+  }
   lv_label_set_text(s_voice_state, SAYS[state]);
+}
+
+int ui_voice_at(int x, int y) {
+  if (x < TILE_X || y < VOICE_Y - 10 || y > VOICE_Y + VOICE_H + 10) return -1;
+  const int i = (x - TILE_X) / TILE_STEP_X;
+  return i < 3 ? i : -1;
 }
 
 clock_field_t ui_time_field_at(set_page_t page, int x) {
@@ -426,6 +449,7 @@ void ui_create(lv_obj_t *screen) {
   create_clock(screen);
   create_dice(screen);
   ui_time_create(screen);
+  ui_talk_create(screen);
   for (int i = 0; i < SET_COUNT; i++) {
     s_page[i] = plain(screen, 0, 0, 296, 240);
     show(s_page[i], false);

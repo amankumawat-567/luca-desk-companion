@@ -56,6 +56,9 @@ static const luca_note_t NOTES_PAUSE[] = {
 static const luca_note_t NOTES_RESUME[] = {
     {784.0f, 1047.0f, 120, 0, 0.55f, 0.0f, 0.0f},
 };
+static const luca_note_t NOTES_NO_WIFI[] = {
+    {330.0f, 220.0f, 360, 0, 0.6f, 0.0f, 0.0f},
+};
 static const luca_note_t NOTES_TIME_IS_UP[] = {
     {0.0f, 0.0f, 100, 0, 0.0f, 0.0f, 0.0f},
     {1047.0f, 1047.0f, 95, 20, 0.7f, 0.0f, 0.0f},
@@ -105,6 +108,7 @@ static const luca_sound_t SND_TAP = LUCA_SOUND(NOTES_TAP);
 static const luca_sound_t SND_FOCUS_START = LUCA_SOUND(NOTES_FOCUS_START);
 static const luca_sound_t SND_PAUSE = LUCA_SOUND(NOTES_PAUSE);
 static const luca_sound_t SND_RESUME = LUCA_SOUND(NOTES_RESUME);
+static const luca_sound_t SND_NO_WIFI = LUCA_SOUND(NOTES_NO_WIFI);
 static const luca_sound_t SND_TIME_IS_UP = LUCA_SOUND(NOTES_TIME_IS_UP);
 static const luca_sound_t SND_BREAK_OVER = LUCA_SOUND(NOTES_BREAK_OVER);
 static const luca_sound_t SND_DICE = LUCA_SOUND(NOTES_DICE);

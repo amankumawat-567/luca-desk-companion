@@ -1,4 +1,4 @@
-"""The tools the model always has. Web search is the fifth, if there is a key for it."""
+"""The tools the model always has: Luca's own, and web search if there is a key for it."""
 
 from typing import Any, Literal
 
@@ -6,7 +6,7 @@ import httpx
 from pydantic import Field
 
 from app.device.messages import MoodNudge, ShowFace
-from app.tools.base import Args, Around, Risk, Tool, ToolFailed
+from app.tools.base import Args, Around, NoArgs, Risk, Tool, ToolFailed
 
 
 class TimerArgs(Args):
@@ -31,6 +31,71 @@ async def _timer(args: TimerArgs, around: Around) -> str:
             return await around.run_on_luca("focus.start", {"minutes": args.minutes or 25})
         case action:
             return await around.run_on_luca(f"timer.{action}", {})
+
+
+class AlarmArgs(Args):
+    action: Literal["set", "list", "off"]
+    time: str | None = Field(
+        default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$", description="For set: 24 hours, HH:MM"
+    )
+    days: list[Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]] = Field(
+        default=[], max_length=7, description="For set: the days it repeats on. Empty rings once"
+    )
+    label: str = Field(default="", max_length=15, description="For set: a word or two, in English letters")
+    alarm: int | None = Field(default=None, ge=1, le=5, description="For off: its number, from list")
+
+
+async def _alarm(args: AlarmArgs, around: Around) -> str:
+    match args.action:
+        case "list":
+            return await around.run_on_luca("alarm.list", {})
+        case "set":
+            if args.time is None:
+                raise ToolFailed("What time should the alarm ring?")
+            return await around.run_on_luca(
+                "alarm.set", {"time": args.time, "days": args.days, "label": args.label}
+            )
+        case "off":
+            if args.alarm is None:
+                raise ToolFailed("Which alarm? List them first.")
+            return await around.run_on_luca("alarm.off", {"alarm": args.alarm})
+
+
+class StopwatchArgs(Args):
+    action: Literal["start", "pause", "reset", "check"]
+
+
+async def _stopwatch(args: StopwatchArgs, around: Around) -> str:
+    return await around.run_on_luca(f"stopwatch.{args.action}", {})
+
+
+class ScreenArgs(Args):
+    brightness: int | None = Field(default=None, ge=0, le=100)
+    volume: int | None = Field(default=None, ge=0, le=100)
+    theme: Literal["Lucky", "Cream", "Sky"] | None = Field(
+        default=None, description="Lucky is an orange cat, Cream a cream bear, Sky a blue bunny"
+    )
+    quiet: bool | None = Field(default=None, description="No chirps. Alarms still ring")
+
+
+async def _settings(args: ScreenArgs, around: Around) -> str:
+    changes = args.model_dump(exclude_none=True)
+    if len(changes) != 1:
+        raise ToolFailed("Change one setting at a time.")  # so undo takes back all of it
+    [(name, value)] = changes.items()
+    return await around.run_on_luca(f"{name}.set", {"value": value})
+
+
+class RollArgs(Args):
+    what: Literal["dice", "coin"]
+
+
+async def _roll(args: RollArgs, around: Around) -> str:
+    return await around.run_on_luca("dice.roll" if args.what == "dice" else "coin.flip", {})
+
+
+async def _undo(args: NoArgs, around: Around) -> str:
+    return await around.run_on_luca("undo", {})
 
 
 class MoodArgs(Args):
@@ -70,6 +135,36 @@ CORE: list[Tool[Any]] = [
         "check says how long is left.",
         TimerArgs,
         _timer,
+        Risk.READ,
+    ),
+    Tool(
+        "alarm",
+        "Alarms on Luca, for a time of day. list gives their numbers, which off needs.",
+        AlarmArgs,
+        _alarm,
+        Risk.READ,
+    ),
+    Tool("stopwatch", "Luca's stopwatch.", StopwatchArgs, _stopwatch, Risk.READ),
+    Tool(
+        "settings",
+        'Changes one of Luca\'s settings: brightness, volume, theme or quiet mode. For "a bit louder", '
+        "move it by about 20 from what it is now.",
+        ScreenArgs,
+        _settings,
+        Risk.READ,
+    ),
+    Tool(
+        "roll",
+        "Rolls Luca's two dice, or flips its coin. Only it knows the result.",
+        RollArgs,
+        _roll,
+        Risk.READ,
+    ),
+    Tool(
+        "undo",
+        "Takes back the last timer, alarm, stopwatch or setting you changed.",
+        NoArgs,
+        _undo,
         Risk.READ,
     ),
     Tool(

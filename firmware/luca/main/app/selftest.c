@@ -4,7 +4,9 @@
 // 6 listening, 7 everything at once for as long as it is left: Wi-Fi, listening,
 // the four kinds of music in LUCA_SOAK_URL and a busy face, 8 looks for anything
 // that shows the battery, 9 rings an alarm, snoozes it, restarts and runs the
-// stopwatch, 10 shows every new face in every theme, then the coin. Leaves
+// stopwatch, 10 shows every new face in every theme, then the coin, 11 has
+// conversations with the helper (see CMakeLists.txt), 12 has some that go
+// wrong. Leaves
 // alarms and settings as they were.
 #ifdef LUCA_SELFTEST
 
@@ -309,7 +311,247 @@ static void faces_script(uint32_t now_ms) {
 }
 #endif
 
+#if LUCA_SELFTEST >= 11
+#include <string.h>
+#include "link/link.h"
+#include "link/wifi.h"
+
+extern const uint8_t spoken_start[] asm("_binary_spoken_pcm_start"), spoken_end[] asm("_binary_spoken_pcm_end");
+static const int16_t *volatile s_say;
+static volatile int s_left;
+
+// In place of what the microphones hear, which is not to disturb the test.
+void selftest_say(int16_t *samples, int count) {
+  const int n = s_left < count ? s_left : count;
+  memset(samples, 0, (size_t)count * sizeof(*samples));
+  if (n <= 0) return;
+  memcpy(samples, s_say, (size_t)n * sizeof(*samples));
+  s_say += n;
+  s_left -= n;
+}
+
+static bool say(int i) {
+  const uint8_t *p = spoken_start;
+  for (; p < spoken_end; i--) {
+    int32_t count;
+    memcpy(&count, p, sizeof(count));
+    if (i == 0) {
+      s_say = (const int16_t *)(p + 4);
+      s_left = count;
+      return true;
+    }
+    p += 4 + count * 2;
+  }
+  return false;
+}
+
+#if LUCA_SELFTEST == 12
+void wifi_break(bool on);         // link/wifi.c
+extern bool selftest_on_battery;  // app/talking.c
+
+static void tap(int x, int y, uint32_t now_ms) {
+  app.gesture.press_x = x;
+  app.gesture.press_y = y;
+  ESP_LOGI(TAG, "tap %s", talking_touch(GESTURE_TAP, now_ms) ? "taken" : "not taken");
+}
+
+// Each trial says a sentence, does something once `when` is true, and ends
+// when the chat has. A program on the computer stops and starts the helper
+// when it reads "helper: ..." here.
+static void trouble_script(uint32_t now_ms) {
+  enum { BATTERY, TAP, TIMER, YES, NO_WIFI, WIFI_BACK, HELPER_GONE, HELPER_BACK, LIMIT, LIMIT_AGAIN, TRIALS };
+  static const int SAY[TRIALS] = {0, 1, 1, 2, 0, 0, 0, 0, 0, 0};
+  static int trial = -1, step;
+  static uint32_t t0, at, spoke;
+  static bool was_playing;
+  static view_t was_view;
+  if (now_ms < 3000) return;
+  if (trial < 0) {
+    link_save(LUCA_HELPER_URL, LUCA_HELPER_TOKEN);
+    app.settings.listen = LISTEN_TALK;
+    app.settings.volume = 2;
+    speaker_set_volume(2);
+    trial = 0;
+    t0 = now_ms;
+  }
+  if (trial >= TRIALS) return;
+  const bool playing = speaker_voice_playing();
+  if (playing != was_playing) ESP_LOGI(TAG, "%d: voice %s", trial, playing ? "starts" : "stops");
+  if (view_current() != was_view) ESP_LOGI(TAG, "%d: view %d", trial, was_view = view_current());
+  if (playing && !was_playing) spoke = now_ms;
+  was_playing = playing;
+  const uint32_t passed = now_ms - t0;
+  switch (step) {
+    case 0:  // get ready
+      if (passed < 100) {
+        selftest_on_battery = trial == BATTERY;
+        if (trial == NO_WIFI) wifi_break(true);
+        if (trial == WIFI_BACK) wifi_break(false);
+        if (trial == HELPER_GONE) ESP_LOGI(TAG, "helper: stop");
+        if (trial == HELPER_BACK) ESP_LOGI(TAG, "helper: start");
+        if (trial == LIMIT) ESP_LOGI(TAG, "helper: limit");
+        t0 -= 100;
+      }
+      if (trial == BATTERY || trial == NO_WIFI || trial == HELPER_GONE ? passed < 3000 : (link_state() != LINK_OPEN && passed < 60000) || passed < 2500) return;
+      ESP_LOGI(TAG, "%d: link=%d wifi=%d after %lums", trial, link_state(), wifi_joined(), (unsigned long)passed);
+      say(SAY[trial]);
+      step = 1;
+      t0 = now_ms;
+      break;
+    case 1:  // said
+      if (s_left > 0) return;
+      at = t0 = now_ms;
+      spoke = 0;
+      step = 2;
+      break;
+    case 2:
+      if (trial == TAP && playing && now_ms - spoke > 1500 && spoke) tap(148, 120, now_ms), step = 3;
+      if (trial == TIMER && playing && spoke) timer_start_plain(2000, now_ms), step = 3;
+      if (trial == YES && view_current() == VIEW_QUESTION && !playing && spoke) tap(200, 180, now_ms), step = 3;
+      if (trial == BATTERY && spoke && !playing) step = 3;
+      if (!talking() || now_ms - at > 25000) step = 3;
+      break;
+    case 3:
+      if (app.alert && now_ms - t0 > 6000) alert_end(PAGE_FACE, now_ms);
+      if (talking() && now_ms - at < 22000 && trial != BATTERY) return;
+      if (now_ms - at < 9000 && talking_sorry()) return;
+      ESP_LOGI(TAG, "%d: over after %lums, link=%d ram=%u", trial, (unsigned long)(now_ms - at), link_state(),
+               (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+      talking_stop("test", now_ms);
+      if (app.alert) alert_end(PAGE_FACE, now_ms);
+      step = 0;
+      t0 = now_ms;
+      if (++trial == TRIALS) ESP_LOGI(TAG, "helper: done");
+      break;
+  }
+}
+#else
+// The even sentences start with Luca's name. The odd ones follow in the same
+// chat; one that is only a click long is skipped.
+static void talk_script(uint32_t now_ms) {
+  static settings_t settings;
+  static alarm_list_t alarms;
+  static enum { START, CONNECT, NEXT, SAYING, WAITING, SPEAKING, GAP, REST, DONE } step;
+  static int n = 0;
+  static uint32_t since;
+  static uint32_t frames;
+  switch (step) {
+    case START:
+      if (now_ms < 3000) return;
+      settings = app.settings;
+      alarms = app.alarms;
+      link_save(LUCA_HELPER_URL, LUCA_HELPER_TOKEN);
+      app.settings.listen = LISTEN_TALK;
+      app.settings.volume = 3;
+      speaker_set_volume(3);
+      step = CONNECT;
+      since = now_ms;
+      break;
+    case CONNECT:
+      if (link_state() != LINK_OPEN && now_ms - since < 30000) return;
+      ESP_LOGI(TAG, "link=%d after %lums", link_state(), (unsigned long)(now_ms - since));
+      step = GAP;
+      since = now_ms;
+      break;
+    case NEXT:
+      if (!say(n)) {
+        app.settings = settings;
+        app.alarms = alarms;
+        alarms_save();
+        ESP_LOGI(TAG, "talked: all done");
+#ifdef LUCA_SOAK_URL
+        app.settings.volume = 3;  // and again, for as long as it is left
+        n = 0;
+        since = now_ms + 20000;
+        step = REST;
+#else
+        step = DONE;
+#endif
+        return;
+      }
+      if (n % 2 && s_left < 1000) s_left = 0;
+      else {
+        ESP_LOGI(TAG, "says %d", n);
+        frames = display_frames_drawn();
+        since = now_ms;
+        step = SAYING;
+        return;
+      }
+      n++;
+      step = GAP;
+      since = now_ms;
+      break;
+    case SAYING:
+      if (s_left > 0) return;
+      if (!talking()) ESP_LOGW(TAG, "it did not hear its name");
+      ESP_LOGI(TAG, "said %d, fps=%.1f", n, (display_frames_drawn() - frames) * 1000.0f / (now_ms - since));
+      frames = display_frames_drawn();
+      since = now_ms;
+      step = WAITING;
+      break;
+    case WAITING:
+      if (!speaker_voice_playing() && now_ms - since < 12000 && talking()) return;
+      ESP_LOGI(TAG, "%s %d after %lums, fps=%.1f", speaker_voice_playing() ? "ANSWER" : "NO ANSWER", n,
+               (unsigned long)(now_ms - since), (display_frames_drawn() - frames) * 1000.0f / (now_ms - since + 1));
+      frames = display_frames_drawn();
+      since = now_ms;
+      step = SPEAKING;
+      break;
+    case SPEAKING: {
+      static uint32_t quiet_ms;
+      if (speaker_voice_playing()) quiet_ms = now_ms;
+      if (now_ms - quiet_ms < 2500 && now_ms - since < 20000) return;
+      ESP_LOGI(TAG, "after %d: page=%d list=%d timer=%d alarms=%d bright=%d volume=%d theme=%d quiet=%d watch=%d fps=%.1f ram=%u", n, app.page, app.alarm_page,
+               app.timer.phase, app.alarms.count, app.settings.brightness, app.settings.volume, app.settings.theme,
+               app.settings.quiet, app.stopwatch.running, (display_frames_drawn() - frames) * 1000.0f / (now_ms - since),
+               (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+      n++;
+      since = now_ms;
+      step = n % 2 ? NEXT : GAP;
+      break;
+    }
+    case GAP:
+      if (n % 2 == 0) talking_stop("test", now_ms);
+      if (now_ms - since < 1500) return;
+      step = NEXT;
+      break;
+    case REST:
+      if ((int32_t)(now_ms - since) < 0) break;
+      app.settings.listen = LISTEN_TALK;
+      step = CONNECT;
+      since = now_ms;
+      break;
+    default: break;
+  }
+#ifdef LUCA_SOAK_URL
+  static uint32_t retry_ms = 20000, told_ms;
+  if (link_state() == LINK_OPEN && !music_active() && now_ms >= retry_ms) {
+    static const char *const SONGS[] = {LUCA_SOAK_URL "/lc.aac", LUCA_SOAK_URL "/he.aac", LUCA_SOAK_URL "/a.mp3"};
+    static int song;
+    music_play(SONGS[song++ % 3]);
+    retry_ms = now_ms + 5000;
+  }
+  if (now_ms - told_ms >= 10000) {
+    told_ms = now_ms;
+    ESP_LOGI(TAG, "soak %lus: songs=%lu gaps=%lu links=%lu voice=%d psram=%u block=%u", (unsigned long)(now_ms / 1000),
+             (unsigned long)music_started(), (unsigned long)speaker_music_gaps(), (unsigned long)link_count(), voice_state(),
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+  }
+#endif
+}
+#endif
+#endif
+
 void selftest_tick(uint32_t now_ms) {
+#if LUCA_SELFTEST == 12
+  trouble_script(now_ms);
+  return;
+#endif
+#if LUCA_SELFTEST == 11
+  talk_script(now_ms);
+  return;
+#endif
 #if LUCA_SELFTEST == 10
   faces_script(now_ms);
   return;

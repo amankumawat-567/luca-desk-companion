@@ -1,6 +1,6 @@
 # Helper API
 
-**Partly built.** The socket, the health checks and `/v1/status` work on a computer; the rest is planned. What Luca's helper offers: one socket for Luca, and a small HTTP API for its owner. How it fits together is in [ARCHITECTURE.md](../ARCHITECTURE.md).
+**Partly built.** The socket, the health checks and `/v1/status` work, and Luca uses them; the rest is planned. So are the messages `event`, `music.*`, `job` and `chime`. What Luca's helper offers: one socket for Luca, and a small HTTP API for its owner. How it fits together is in [ARCHITECTURE.md](../ARCHITECTURE.md).
 
 - Base address: `https://<your-helper>.onrender.com`
 - Everything is under `/v1`, except the health checks.
@@ -143,7 +143,7 @@ Plain sound first, because it is simpler: about 1.9 MB a minute up and 2.9 MB a 
 | `type` | When | Carries |
 | --- | --- | --- |
 | `hello` | First, within 5 s | `protocol`, `firmware`, `sound` formats, `state` |
-| `state` | Something changed, at most once a second | `state`, holding `time` (left out while the clock is not set), `battery` (left out while Luca cannot measure it), `charging`, `page`, `mood`, `volume`, `timers`, `alarms`, `quiet` |
+| `state` | Something changed, at most once a second | `state`, holding `time` (left out while the clock is not set), `battery` (left out while Luca cannot measure it), `charging`, `page`, `mood`, `volume`, `brightness`, `theme`, `timers`, `alarms`, `quiet` |
 | `session.start` | It heard its name | `session`, `state` |
 | `session.end` | You swiped away, or Luca went to sleep | `session`, `reason` |
 | `interrupt` | You tapped while it spoke | `session`, `turn` |
@@ -181,10 +181,10 @@ Plain sound first, because it is simpler: about 1.9 MB a minute up and 2.9 MB a 
 | `focus.start` | `minutes` (5 to 90) |
 | `alarm.set` | `time` (`HH:MM`), `days`, `label` |
 | `alarm.list` | |
-| `alarm.off` | `alarm` |
-| `stopwatch.start`, `stopwatch.pause`, `stopwatch.reset` | |
+| `alarm.off` | `alarm`: its number. One that rings once is deleted; one that repeats is switched off |
+| `stopwatch.start`, `stopwatch.pause`, `stopwatch.reset`, `stopwatch.check` | |
 | `dice.roll`, `coin.flip` | |
-| `theme.set`, `brightness.set`, `volume.set`, `quiet.set` | `value` |
+| `theme.set`, `brightness.set`, `volume.set`, `quiet.set` | `value`: a name, 0 to 100, 0 to 100, true or false |
 | `undo` | Reverses the last change made by voice |
 
 Luca checks every input itself, and answers within 1 s.
@@ -253,6 +253,7 @@ Read from the environment. The helper stops at start-up if a required one is mis
 | `COMPOSIO_API_KEY` | For its apps | Composio |
 | `TAVILY_API_KEY` | For web search | Without it, Luca can't look things up |
 | `WEB_SEARCH` | No | `tavily`, or `google` with a paid Google key |
+| `HOST`, `PORT` | No | Who can reach it: `127.0.0.1` is only this computer, `0.0.0.0` your whole network. `8010` |
 | `VOICE` | No | One of Google's voices: `Zephyr` |
 | `DATA_FILE` | No | Where SQLite keeps things: `data/luca.db` |
 | `PRETEND_TOOLS` | No | `true` adds a tool that only pretends to send messages |

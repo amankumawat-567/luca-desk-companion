@@ -1,5 +1,6 @@
 #include "board/speaker.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include "board/audio_bus.h"
 #include "board/i2c_bus.h"
@@ -31,6 +32,12 @@ static StreamBufferHandle_t s_music;
 static volatile bool s_music_on, s_music_ending, s_music_dry, s_music_fed, s_quieter;
 static volatile uint32_t s_gaps;
 static volatile TickType_t s_music_since;
+
+#define VOICE_BYTES (24000 * 2 * 30)        // it comes faster than it is spoken
+#define VOICE_FIRST (24000 * 2 * 120 / 1000)  // in hand before it starts
+static StreamBufferHandle_t s_voice;
+static volatile bool s_voice_playing, s_voice_stop;
+static volatile float s_voice_level;
 
 void speaker_set_volume(int volume) { s_volume = volume; }
 static volatile bool s_quiet;
@@ -84,16 +91,38 @@ void sound_play_at(const luca_sound_t *snd, float loudness) {
 void sound_stop(void) { sound_play_at(NULL, 0); }
 
 bool speaker_music_write(const int16_t *pairs, size_t bytes) {
+  // Counted in bytes: when it is nearly full, the buffer may take half a
+  // sample. Going on from the wrong half turns the music into static.
+  const uint8_t *from = (const uint8_t *)pairs;
   while (bytes > 0) {
     if (!s_music_on) return false;
     s_music_fed = true;
-    const size_t sent = xStreamBufferSend(s_music, pairs, bytes, pdMS_TO_TICKS(100));
-    pairs += sent / sizeof(*pairs);
+    const size_t sent = xStreamBufferSend(s_music, from, bytes, pdMS_TO_TICKS(100));
+    from += sent;
     bytes -= sent;
     xTaskNotifyGive(s_task);
   }
   return true;
 }
+
+bool speaker_voice_write(const int16_t *samples, size_t count) {
+  if (!s_task) return false;
+  const size_t bytes = count * sizeof(*samples);
+  if (xStreamBufferSpacesAvailable(s_voice) < bytes) return false;
+  s_voice_playing = true;
+  xStreamBufferSend(s_voice, samples, bytes, 0);
+  xTaskNotifyGive(s_task);
+  return true;
+}
+
+void speaker_voice_stop(void) {
+  if (!s_task || !s_voice_playing) return;
+  s_voice_stop = true;
+  xTaskNotifyGive(s_task);
+}
+
+bool speaker_voice_playing(void) { return s_voice_playing; }
+float speaker_voice_level(void) { return s_voice_level; }
 
 bool speaker_music(bool on) {
   if (!s_task) return false;
@@ -137,6 +166,46 @@ static bool next_sound(float out[MIX_SOUND], float *loudness) {
   return true;
 }
 
+// The next 4ms of Luca's voice. False when there is none.
+static bool next_voice(int16_t out[MIX_VOICE]) {
+  static bool flowing;
+  static TickType_t sounded, waiting_since;
+  static bool waiting;
+  const TickType_t now = xTaskGetTickCount();
+  const size_t want = MIX_VOICE * sizeof(int16_t);
+  size_t have = xStreamBufferBytesAvailable(s_voice);
+  const bool stop = s_voice_stop;
+  if (have) s_voice_playing = true;
+  if (have && !flowing && !waiting) waiting_since = now;
+  waiting = have && !flowing;
+  // A few words may be less than it likes to have in hand.
+  const bool start = have >= VOICE_FIRST || (waiting && now - waiting_since > pdMS_TO_TICKS(250));
+  if (stop && !flowing) have = 0;
+  if (!have || (!flowing && !start)) {
+    if (stop) {
+      while (xStreamBufferReceive(s_voice, out, want, 0)) {}
+      s_voice_stop = false;
+      sounded = now - pdMS_TO_TICKS(1000);
+    }
+    if (!have && !flowing && now - sounded > pdMS_TO_TICKS(60)) s_voice_playing = false;  // that came out too
+    flowing = false;
+    s_voice_level = 0;
+    return false;
+  }
+  const size_t got = xStreamBufferReceive(s_voice, out, want, 0) / sizeof(int16_t);
+  float sum = 0;
+  for (int i = 0; i < MIX_VOICE; i++) {
+    if ((size_t)i >= got) out[i] = 0;
+    if (stop) out[i] = (int16_t)(out[i] * (1.0f - (float)i / MIX_VOICE));  // no click
+    sum += (float)out[i] * out[i];
+  }
+  const float loud = sqrtf(sum / MIX_VOICE) / 32768.0f;
+  s_voice_level += (loud - s_voice_level) * (loud > s_voice_level ? 0.3f : 0.06f);
+  flowing = !stop;
+  sounded = now;
+  return true;
+}
+
 // The next 4ms of music. False when there is none.
 static bool next_music(int16_t out[MIX_FRAMES * 2]) {
   static bool flowing;
@@ -171,7 +240,7 @@ static void speaker_task(void *arg) {
   (void)arg;
   static mixer_t mixer;
   static float sound[MIX_SOUND];
-  static int16_t music[MIX_FRAMES * 2], out[MIX_FRAMES * 2];
+  static int16_t voice[MIX_VOICE], music[MIX_FRAMES * 2], out[MIX_FRAMES * 2];
   mixer_init(&mixer);
   TickType_t sounded = 0;
   while (1) {
@@ -181,6 +250,7 @@ static void speaker_task(void *arg) {
     float loudness = 0;
     if (next_sound(sound, &loudness)) in.sound = sound;
     if (loudness > 0) in.sound_gain = loudness;
+    if (next_voice(voice)) in.voice = voice;
     if (next_music(music)) in.music = music;
     if (in.sound) {
       s_sound_playing = true;
@@ -188,8 +258,8 @@ static void speaker_task(void *arg) {
     } else if (s_sound_playing && xTaskGetTickCount() - sounded > pdMS_TO_TICKS(60)) {
       s_sound_playing = false;  // what was buffered has come out too
     }
-    if (!in.sound && !in.music && mixer_empty(&mixer)) {
-      ulTaskNotifyTake(pdTRUE, s_sound_playing || s_music_on ? pdMS_TO_TICKS(5) : portMAX_DELAY);
+    if (!in.sound && !in.voice && !in.music && mixer_empty(&mixer)) {
+      ulTaskNotifyTake(pdTRUE, s_sound_playing || s_voice_playing || s_music_on ? pdMS_TO_TICKS(5) : portMAX_DELAY);
       continue;
     }
     mixer_run(&mixer, &in, out);
@@ -207,8 +277,10 @@ void sound_play_pat(void) {
 
 bool speaker_init(void) {
   if (!audio_init()) return false;
-  s_music = xStreamBufferCreateWithCaps(MUSIC_BYTES, 1, MALLOC_CAP_SPIRAM);
+  // One byte of a buffer made this way is never used.
+  s_music = xStreamBufferCreateWithCaps(MUSIC_BYTES + 1, 1, MALLOC_CAP_SPIRAM);
+  s_voice = xStreamBufferCreateWithCaps(VOICE_BYTES, 1, MALLOC_CAP_SPIRAM);
   s_sound_q = xQueueCreate(1, sizeof(request_t));
   // Above everything of Luca's: when this is late, you hear it.
-  return s_music && s_sound_q && xTaskCreate(speaker_task, "speaker", 5120, NULL, 6, &s_task) == pdPASS;
+  return s_music && s_voice && s_sound_q && xTaskCreate(speaker_task, "speaker", 5120, NULL, 6, &s_task) == pdPASS;
 }

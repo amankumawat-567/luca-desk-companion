@@ -9,7 +9,8 @@ face/      The eyes: moods, animation and drawing.
 input/     Turning raw touches, presses and movement into gestures.
 sound/     The sounds, as lists of notes, and what plays them.
 time/      The clock, alarms, the timer and stopwatch, and setting the time over Wi-Fi.
-voice/     Listening for its name.
+link/      Wi-Fi, and the connection to the helper.
+voice/     Listening for its name, and the sound of a conversation.
 ui/        Text, settings pages, colours and fonts.
 ```
 
@@ -26,6 +27,8 @@ ui/        Text, settings pages, colours and fonts.
 | A sound | `sound/luca_sounds.h` |
 | What a tap or swipe does | `app_frame()` in `app/app.c`, then the page it belongs to |
 | How hard a shake has to be | `input/shake_detector.h` |
+| What Luca can do by voice | `app/voice_tools.c`, and `helper/app/tools/core.py` for what the model knows of it |
+| What it does and shows while it talks, or can't | `app/talking.c` |
 | A settings page | `ui/ui.c` for how it looks, `app/settings_pages.c` for what it does |
 | Something Luca remembers | `app/settings.h`, and the table in `app/settings.c` |
 | Alarms and the stopwatch | `time/alarm.c` for when they ring, `app/alarm_pages.c` for what they do, `ui/ui_time.c` for how they look |

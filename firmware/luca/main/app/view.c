@@ -11,6 +11,7 @@
 #include "face/eye_model.h"
 #include "face/zzz.h"
 #include "time/clock.h"
+#include "link/link.h"
 #include "time/wifi_time.h"
 #include "ui/theme.h"
 #include "voice/voice.h"
@@ -44,6 +45,8 @@ view_t view_current(void) {
   if (app.alert) return VIEW_ALERT;
   if (app.set_page == SET_THEME) return VIEW_THEME;
   if (app.set_page != SET_NONE) return VIEW_SETTINGS;
+  if (talking_is_asking()) return VIEW_QUESTION;
+  if (talking_sorry()) return VIEW_SORRY;
   if (app.alarm_page != ALARM_PAGE_NONE) return app.alarm_page == ALARM_PAGE_LIST ? VIEW_ALARMS : VIEW_ALARM_EDIT;
   if (app.page == PAGE_STOPWATCH) return VIEW_STOPWATCH;
   if (app.page == PAGE_DICE) return VIEW_DICE;
@@ -128,6 +131,11 @@ void view_draw(uint32_t now_ms) {
   // A finished focus is first of all good news.
   if (view == VIEW_ALERT && !(app.alert == TIMER_FOCUS && mood_player_is_reacting(&app.mood, now_ms))) f = alert_pose((now_ms - app.alert_t0_ms) % ALERT_CYCLE_MS);
   if (view == VIEW_RINGING) f = alert_pose(now_ms % ALERT_CYCLE_MS);
+  if (view == VIEW_SORRY) {
+    f = mood_still(MOOD_IDLE);
+    f.l.h *= 0.16f;
+    f.r.h *= 0.16f;
+  }
   if (view == VIEW_TIMER) {
     float fill = 1.0f - timer_left(now_ms);  // a break fills them back up
     if (app.timer.phase == TIMER_FOCUS || app.timer.phase == TIMER_PLAIN) fill = timer_left(now_ms);
@@ -156,10 +164,12 @@ void view_draw(uint32_t now_ms) {
   }
   if (app.set_page == SET_VOICE) {
     const voice_state_t v = voice_state();
-    voice_ui_t show = app.settings.listen ? VOICE_UI_PAUSED : VOICE_UI_OFF;
+    voice_ui_t show = app.settings.listen == LISTEN_TALK ? VOICE_UI_TALK : (app.settings.listen ? VOICE_UI_NAME : VOICE_UI_OFF);
+    if (show == VOICE_UI_TALK && link_state() == LINK_NOT_SET) show = VOICE_UI_NO_HELPER;
+    if (show == VOICE_UI_TALK && link_state() == LINK_WRONG_TOKEN) show = VOICE_UI_WRONG_TOKEN;
+    if (app.settings.listen && v == VOICE_OFF) show = VOICE_UI_STARTING;
+    if (app.settings.listen && v == VOICE_LISTENING && app.heard_ms && now_ms - app.heard_ms < 2000) show = VOICE_UI_HEARD;
     if (v == VOICE_FAILED) show = VOICE_UI_FAILED;
-    if (v == VOICE_LISTENING && app.settings.listen) show = VOICE_UI_LISTENING;
-    if (show == VOICE_UI_LISTENING && app.heard_ms && now_ms - app.heard_ms < 2000) show = VOICE_UI_HEARD;
     ui_voice_set(app.settings.listen, show);
   }
   const uint32_t color = THEMES[app.settings.theme].eye;
@@ -168,6 +178,7 @@ void view_draw(uint32_t now_ms) {
   const bool missed = view == VIEW_FACE && app.alarm.missed;
   ui_alarm_note(view == VIEW_RINGING ? ALARM_NOTE_RINGING : (missed ? ALARM_NOTE_MISSED : ALARM_NOTE_NONE), &app.alarm.what);
   ui_stopwatch(view == VIEW_STOPWATCH ? app_stopwatch_ms() : -1, app.stopwatch.running);
+  ui_sorry(view == VIEW_SORRY ? talking_sorry() : NULL);
   if (app.set_page == SET_QUIET) ui_quiet_set(app.settings.quiet);
   draw_ears(view, &f, now_ms);
   ui_dice_corner(view != VIEW_DICE ? 0 : (app.coin ? 2 : 1));
@@ -205,6 +216,8 @@ void view_show(uint32_t now_ms) {
       [VIEW_ALARMS] = {EYE_SOCKET_U, FACE_CY, EYE_SCALE, false},
       [VIEW_ALARM_EDIT] = {EYE_SOCKET_U, FACE_CY, EYE_SCALE, false},
       [VIEW_RINGING] = {54, 84, EYE_SCALE, true},
+      [VIEW_QUESTION] = {28, 62, EYE_SCALE * 0.5f, true},
+      [VIEW_SORRY] = {EYE_SOCKET_U, 96, EYE_SCALE, true},
   };
   const view_t view = view_current();
   gesture_consume(&app.gesture);  // a finger already down belongs to the screen it landed on
@@ -214,8 +227,10 @@ void view_show(uint32_t now_ms) {
   const int u = PLACE[view].u, cy = view == VIEW_FACE ? s_face_cy : PLACE[view].cy;
   eye_place(&s_eye_l, coin ? FACE_CX : FACE_CX - u, cy, PLACE[view].scale);
   eye_place(&s_eye_r, FACE_CX + u, cy, PLACE[view].scale);
-  eye_show(&s_eye_l, PLACE[view].eyes);
-  eye_show(&s_eye_r, PLACE[view].eyes && !coin);
+  const bool eyes = PLACE[view].eyes && !(view == VIEW_QUESTION && ui_question_is_long());
+  eye_show(&s_eye_l, eyes);
+  eye_show(&s_eye_r, eyes && !coin);
+  ui_question_show(view == VIEW_QUESTION, THEMES[app.settings.theme].eye);
   if (view == VIEW_TIMER) {
     eye_place(&s_ghost_l, FACE_CX - u, cy, PLACE[view].scale);
     eye_place(&s_ghost_r, FACE_CX + u, cy, PLACE[view].scale);

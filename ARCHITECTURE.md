@@ -2,7 +2,7 @@
 
 How Luca is put together: the device you can hold, and the helper that will let it talk.
 
-**Read this first:** the device is built, and so is the part of the helper that holds a conversation, which runs on a computer with a pretend Luca. The real Luca can't talk to it yet. Each part below is marked **Built** or **Planned**. What Luca should do, and why, is in the product requirements; the helper's endpoints are in [docs/helper-api.md](docs/helper-api.md).
+**Read this first:** the device is built, and it talks through the part of the helper that holds a conversation, which runs on a computer on your own network. Music, memory and connected apps are still to come. Each part below is marked **Built** or **Planned**. What Luca should do, and why, is in the product requirements; the helper's endpoints are in [docs/helper-api.md](docs/helper-api.md).
 
 ## 1. Project structure
 
@@ -25,7 +25,7 @@ luca-desk-companion/
 │   │   │   ├── time/        Clock, focus timer, Wi-Fi time and setup page
 │   │   │   ├── ui/          Text, settings pages, colours
 │   │   │   ├── voice/       Hearing "Hey Luca"
-│   │   │   └── link/        Planned. The connection to the helper
+│   │   │   └── link/        Wi-Fi, and the connection to the helper
 │   │   └── host_test/       Tests that run on a computer
 │   └── hardware_test/       Built. Checks and calibrates a board
 ├── wakeword/                Built. Trains the "Hey Luca" model
@@ -78,7 +78,7 @@ Four rules shape everything else:
 1. **What must never fail stays on Luca.** Alarm, timer, stopwatch, clock, moods and touch work with no Wi-Fi and no helper.
 2. **Luca holds no service keys.** It knows the helper's address and its own token, nothing more.
 3. **The model asks; code decides.** Permissions, time limits and job status live in the helper's code, not in a prompt.
-4. **Small context.** The model starts with five tools and a map, and loads anything else when it is needed.
+4. **Small context.** The model starts with a few core tools and a map, and loads anything else when it is needed.
 
 ### Flow: a question and its answer
 
@@ -168,7 +168,7 @@ flowchart TD
 
 ### 3.1 Frontend: Luca, the device
 
-**Built:** face, touch, sounds, themes, clock, alarms, focus timer, stopwatch, dice and coin, mood model, quiet mode, Wi-Fi setup, wake word. **Planned:** talking, music.
+**Built:** face, touch, sounds, themes, clock, alarms, focus timer, stopwatch, dice and coin, mood model, quiet mode, Wi-Fi setup, wake word, talking. **Planned:** music.
 
 **Technologies:** C, ESP-IDF 5.5, FreeRTOS, LVGL 9.4, TensorFlow Lite Micro. **Deployment:** flashed over USB. One 4 MB app partition of 16 MB flash; no over-the-air updates yet.
 
@@ -182,30 +182,33 @@ flowchart TD
 | --- | --- | --- |
 | 1 | Alarm ringing | Built |
 | 2 | Settings, timer alert | Built |
-| 3 | A question that needs your yes | Planned |
+| 3 | A question that needs your yes, or why Luca can't talk | Built |
 | 4 | Dizzy | Built |
-| 5 | Listening, thinking, speaking | Faces built; talking planned |
+| 5 | Listening, thinking, speaking | Built |
 | 6 | Happy, love, excited, and other short reactions | Built |
 | 7 | The page you are on, and the resting mood | Built |
 
-**New modules**
+**Modules added in version 2**
 
 | Module | Job |
 | --- | --- |
 | `time/alarm.c` | Built. Up to 5 alarms; which rings next, snooze, missed. Pure logic, tested on a computer. `app/alarm_pages.c` saves them in NVS and rings |
 | `time/stopwatch.c` | Built. Counts from the clock it is given, like the focus timer |
 | `face/mood_model.c` | Built. Energy and happiness, 0 to 100, drifting back to rest by half every 30 minutes. They put Luca in one of four zones: content, lively, annoyed or low. `mood_scheduler.c` then picks at random among the moods that fit the zone |
-| `link/link.c` | The socket: connect, sign in, reconnect, send and receive |
-| `voice/talk.c` | One conversation: record, send, play, and the 8 s wait |
+| `link/link.c` | Built. The socket: connect, sign in, reconnect, send and receive. Reads none of the messages |
+| `link/wifi.c` | Built. The radio. `time/wifi_time.c` decides when it is on: for the time, for setup, or because the helper needs it |
+| `voice/talk.c` | Built. The sound of one conversation: keep, send, play, and drop old turns |
+| `app/talking.c` | Built. When to connect, which face to show, and what to do when it fails. How long to wait is in `voice/conversation.c`, tested on a computer |
+| `app/voice_tools.c` | Built. What the helper can ask of Luca, with every input checked, and `undo` |
 | `sound/music.c` | Built. Plays one audio link with Espressif's ESP Player |
 
 **Audio bus (built).** The speaker and microphones share one I2S clock, which runs at 48 kHz. `sound/resample.c` turns the microphones into the 16 kHz the wake word needs, and brings Luca's sounds (16 kHz) and voice (24 kHz) up to 48. `sound/mixer.c` adds sounds, voice and music together and turns the music down under talking. 19 recordings of "Hey Luca", each at two loudnesses, scored the same through this path as through an ideal converter.
 
-**Memory (built).** The 8 MB of PSRAM is on. It holds network and TLS buffers, music, LVGL's objects, and a copy of the code: with music playing, running code from flash halved the frame rate. Drawing buffers and the wake word's working memory stay in internal RAM, where about 22 KB is free with Wi-Fi, listening and a song running. PSRAM takes GPIO 33 to 37, so the charge signal on GPIO 37 can no longer be read.
+**Memory (built).** The 8 MB of PSRAM is on. It holds network and TLS buffers, music, LVGL's objects, and a copy of the code: with music playing, running code from flash halved the frame rate. Drawing buffers and the wake word's working memory stay in internal RAM, where about 37 KB is free with Wi-Fi, listening and talking, and 22 KB with a song running. PSRAM takes GPIO 33 to 37, so the charge signal on GPIO 37 can no longer be read.
 
 **Power.** Luca can tell when a computer is plugged in, but not a plain charger. No pin for the battery level is documented; until one is found, Luca cannot know its charge.
 
-**Connection.** On USB power the socket stays open. On battery Wi-Fi is off until Luca hears its name; it records up to 8 s while connecting, so the first words are kept. Lost connections retry after 1, 2, 4, 8 and then every 30 s.
+**Connection (built).** While a computer is plugged in, the socket stays open. Otherwise, a plain charger included, Wi-Fi is off until Luca hears its name; it records up to 8 s while connecting, so the first words are kept, and it stays connected for a minute after a chat. Plain `ws://` is refused except to a number on your own network. While Luca speaks it sends no sound, so it doesn't hear itself; a tap stops it. Lost connections retry after 1, 2, 4, 8 and then every 30 s.
 
 ### 3.2 Backend services
 
@@ -224,11 +227,12 @@ One conversation, from the wake word until 8 s of quiet or 15 min.
 | Personality and fixed facts | 400 tokens |
 | About you | 300 tokens |
 | Right now: time, page, mood, battery, timers, alarms | 100 tokens |
-| Five core tools | 600 tokens |
+| Core tools | 1,100 tokens |
 | Map of apps, one line each | 200 tokens |
 | Skills, one line each | 300 tokens |
 
-- Core tools: `timer`, `music`, `mood`, `web_search`, `find`.
+- Core tools: `timer`, `alarm`, `stopwatch`, `settings`, `roll`, `undo`, `mood`, `music`, `web_search`, `find`.
+- Thinking is set to minimal. With Google's default, about one request in four was answered with "setting your timer" and no timer; with minimal, and told that words alone do nothing, none of 32 was.
 - Speech comes back as 16-bit, 24 kHz sound. On a Mac, on 24 December 2026, ten spoken questions were answered after 0.73 to 1.87 s, half of them within 0.9 s. A pause of 500 ms ends your turn; Google's own setting was about 0.3 s slower.
 - The live API is only at Google's `v1beta` address. The SDK's usual one, `v1`, answers 404.
 - After 1 s without an answer, the session turns on the thinking face by itself.
@@ -420,7 +424,7 @@ Build order: board memory and audio check, alarm and stopwatch, moods, helper on
 | Helper | Luca's server. The only thing Luca talks to |
 | Session | One conversation, from "Hey Luca" to silence |
 | Gate | The code that allows, asks about or blocks each tool call |
-| Core tools | The five tools the model always has |
+| Core tools | The tools the model always has |
 | Map | One line per connected app, always in the context |
 | Catalogue | Every tool, searchable; loaded only when needed |
 | Skill | A short how-to the model can load, such as a morning brief |

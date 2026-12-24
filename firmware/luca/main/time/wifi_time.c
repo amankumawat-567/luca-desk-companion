@@ -3,20 +3,21 @@
 #include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
-#include "esp_event.h"
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
-#include "esp_netif.h"
 #include "esp_netif_sntp.h"
 #include "esp_random.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
-#include "freertos/event_groups.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "link/address.h"
+#include "link/link.h"
+#include "link/wifi.h"
 #include "lwip/sockets.h"
 #include "nvs.h"
+#include "sound/music.h"
 
 static const char *TAG = "luca-wifi";
 
@@ -25,24 +26,22 @@ static const char *TAG = "luca-wifi";
 #define RETRY_EVERY_MS (60 * 60 * 1000)
 // pdMS_TO_TICKS overflows after 71 minutes: a day came out as 8 minutes.
 #define LONG_MS_TO_TICKS(ms) ((TickType_t)((uint64_t)(ms) * configTICK_RATE_HZ / 1000))
-#define JOIN_TIMEOUT_MS 20000
 #define TIME_TIMEOUT_MS 20000
-#define JOIN_TRIES 3
 #define MAX_NETWORKS 16
+#define FORM_MAX 1536
+#define LOST_WAIT_MAX_MS 30000
 
 typedef struct {
   char ssid[33], pass[64], tz[64];
+  char helper[ADDRESS_MAX], token[LINK_TOKEN_MAX];  // only when just typed in; link.c keeps them
 } network_t;
 
-typedef enum { CMD_SETUP, CMD_STOP, CMD_SAVED } cmd_t;
+typedef enum { CMD_SETUP, CMD_STOP, CMD_SAVED, CMD_LOOK } cmd_t;  // look: something changed, see what to do
 
 extern const char setup_html_start[] asm("_binary_setup_html_start");
 extern const char setup_html_end[] asm("_binary_setup_html_end");
 
 static QueueHandle_t s_cmds;
-static EventGroupHandle_t s_events;
-#define GOT_IP BIT0
-#define GAVE_UP BIT1
 
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static wifi_time_status_t s_status;
@@ -50,9 +49,7 @@ static network_t s_net;      // the one in use
 static network_t s_entered;  // just typed in on the phone
 static char s_networks[MAX_NETWORKS][33];
 static int s_network_count;
-static esp_netif_t *s_sta, *s_ap;
-static volatile bool s_joining;
-static volatile int s_tries, s_reason;
+static volatile bool s_stay;  // the helper needs the network
 
 wifi_time_status_t wifi_time_status(void) {
   portENTER_CRITICAL(&s_lock);
@@ -92,6 +89,7 @@ static void save_network(const network_t *n) {
   if (err == ESP_OK) err = nvs_commit(h);
   nvs_close(h);
   if (err != ESP_OK) ESP_LOGW(TAG, "couldn't save the network: %s", esp_err_to_name(err));
+  if (n->helper[0]) link_save(n->helper, n->token);
 }
 
 static void use_time_zone(const char *tz) {
@@ -99,77 +97,21 @@ static void use_time_zone(const char *tz) {
   tzset();
 }
 
-// ---------------------------------------------------------------------------
-// Radio
-// ---------------------------------------------------------------------------
-static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data) {
-  if (!s_joining) return;
-  if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
-    xEventGroupSetBits(s_events, GOT_IP);
-  } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
-    s_reason = ((wifi_event_sta_disconnected_t *)data)->reason;
-    if (++s_tries < JOIN_TRIES) esp_wifi_connect();
-    else xEventGroupSetBits(s_events, GAVE_UP);
-  }
-}
-
-static esp_err_t radio_on(void) {
-  wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
-  esp_err_t err = esp_wifi_init(&cfg);
-  if (err != ESP_OK) {
-    ESP_LOGE(TAG, "radio failed to start: %s", esp_err_to_name(err));
-    return err;
-  }
-  s_sta = esp_netif_create_default_wifi_sta();
-  s_ap = esp_netif_create_default_wifi_ap();
-  esp_wifi_set_storage(WIFI_STORAGE_RAM);  // we keep the password ourselves
-  esp_wifi_set_mode(WIFI_MODE_STA);
-  return esp_wifi_start();
-}
-
+// Everything that uses the network has to let go of it first.
 static void radio_off(void) {
-  s_joining = false;
-  esp_wifi_stop();
-  esp_wifi_deinit();
-  if (s_sta) esp_netif_destroy_default_wifi(s_sta);
-  if (s_ap) esp_netif_destroy_default_wifi(s_ap);
-  s_sta = s_ap = NULL;
+  if (!wifi_is_on()) return;
+  wifi_leave();
+  if (music_active()) music_stop();
+  while (!link_idle() || music_active()) vTaskDelay(pdMS_TO_TICKS(50));
+  vTaskDelay(pdMS_TO_TICKS(200));  // the player says so a little early
+  wifi_off();
 }
 
-static const char *why_not_joined(void) {
-  switch (s_reason) {
-    case WIFI_REASON_NO_AP_FOUND: return "Can't find it";
-    case WIFI_REASON_AUTH_FAIL:
-    case WIFI_REASON_AUTH_EXPIRE:
-    case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
-    case WIFI_REASON_HANDSHAKE_TIMEOUT: return "Wrong password?";
-    default: return "Couldn't join";
-  }
-}
-
-// Joins, sets the clock, and switches the radio off again.
+// Joins if need be, and sets the clock.
 static bool check_time(const network_t *net, bool is_new) {
-  ESP_LOGI(TAG, "joining");
   set_state(WIFI_TIME_JOINING, net->ssid, NULL);
-  if (radio_on() != ESP_OK) {
-    set_state(WIFI_TIME_FAILED, NULL, "Wi-Fi problem");
-    return false;
-  }
-  wifi_config_t cfg = {0};
-  memcpy(cfg.sta.ssid, net->ssid, strnlen(net->ssid, 32));
-  memcpy(cfg.sta.password, net->pass, strnlen(net->pass, 64));
-  esp_wifi_set_config(WIFI_IF_STA, &cfg);
-  xEventGroupClearBits(s_events, GOT_IP | GAVE_UP);
-  s_tries = 0;
-  s_reason = 0;
-  s_joining = true;
-  esp_wifi_connect();
-
-  const char *problem = NULL;
-  EventBits_t got = xEventGroupWaitBits(s_events, GOT_IP | GAVE_UP, pdFALSE, pdFALSE, pdMS_TO_TICKS(JOIN_TIMEOUT_MS));
-  if (!(got & GOT_IP)) {
-    problem = why_not_joined();
-  } else {
+  const char *problem = wifi_joined() && !is_new ? NULL : wifi_join(net->ssid, net->pass);
+  if (!problem) {
     if (is_new) save_network(net);
     use_time_zone(net->tz);
     esp_sntp_config_t sntp = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
@@ -177,14 +119,8 @@ static bool check_time(const network_t *net, bool is_new) {
     if (esp_netif_sntp_sync_wait(pdMS_TO_TICKS(TIME_TIMEOUT_MS)) != ESP_OK) problem = "No internet";
     esp_netif_sntp_deinit();
   }
-  ESP_LOGI(TAG, "%s (reason %d, %d bytes free)", problem ? problem : "clock set", s_reason,
+  ESP_LOGI(TAG, "%s (%d bytes free)", problem ? problem : "clock set",
            (int)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
-#if LUCA_SELFTEST == 7
-  if (problem) radio_off();  // the soak test needs it on
-#else
-  radio_off();
-#endif
-
   if (problem) {
     set_state(WIFI_TIME_FAILED, NULL, problem);
     return false;
@@ -251,25 +187,54 @@ static bool form_value(const char *body, const char *key, char *out, size_t size
   return false;
 }
 
+static esp_err_t refuse(httpd_req_t *req, const char *why) {
+  return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, why);
+}
+
+// What is wrong with the form, for the phone to show; NULL if nothing is.
+static const char *read_form(const char *body, network_t *n) {
+  char uri[ADDRESS_MAX + 32];
+  if (!form_value(body, "ssid", n->ssid, sizeof(n->ssid)) || !form_value(body, "pass", n->pass, sizeof(n->pass)) ||
+      !form_value(body, "tz", n->tz, sizeof(n->tz)) || !n->ssid[0] || !n->tz[0] ||
+      strspn(n->tz, "0123456789+-<>,.:/JM") != strlen(n->tz)) {
+    return "Something is missing. Load this page again.";
+  }
+  // No password for the network it already knows: that one hasn't changed.
+  if (!n->pass[0] && !strcmp(n->ssid, s_net.ssid)) strcpy(n->pass, s_net.pass);
+  if (n->pass[0] && strlen(n->pass) < 8) return "Wi-Fi passwords have at least 8 characters.";
+  if (!form_value(body, "helper", n->helper, sizeof(n->helper)) || !n->helper[0]) {
+    n->helper[0] = 0;
+    return NULL;
+  }
+  if (!address_to_uri(n->helper, uri, sizeof(uri))) return "That helper address won't work.";
+  if (!form_value(body, "token", n->token, sizeof(n->token)) || strlen(n->token) < 32 ||
+      strspn(n->token, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~+/=") != strlen(n->token)) {
+    return "Copy the whole DEVICE_TOKEN; it has at least 32 characters.";
+  }
+  return NULL;
+}
+
 static esp_err_t post_save(httpd_req_t *req) {
-  char body[512];
+  if (req->content_len >= FORM_MAX) return refuse(req, "That is too long.");
+  char *body = calloc(1, FORM_MAX);
+  if (!body) return ESP_FAIL;
   size_t got = 0;
-  if (req->content_len >= sizeof(body)) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Too long");
   while (got < req->content_len) {
     int n = httpd_req_recv(req, body + got, req->content_len - got);
-    if (n <= 0) return ESP_FAIL;
+    if (n <= 0) {
+      free(body);
+      return ESP_FAIL;
+    }
     got += (size_t)n;
   }
-  body[got] = 0;
-
-  network_t n = {0};
-  bool ok = form_value(body, "ssid", n.ssid, sizeof(n.ssid)) && form_value(body, "pass", n.pass, sizeof(n.pass)) &&
-            form_value(body, "tz", n.tz, sizeof(n.tz)) && n.ssid[0] && n.tz[0] &&
-            (n.pass[0] == 0 || strlen(n.pass) >= 8) &&
-            strspn(n.tz, "0123456789+-<>,.:/JM") == strlen(n.tz);
-  memset(body, 0, sizeof(body));
-  if (!ok) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Not valid");
+  static network_t n;
+  memset(&n, 0, sizeof(n));
+  const char *problem = read_form(body, &n);
+  memset(body, 0, FORM_MAX);
+  free(body);
+  if (problem) return refuse(req, problem);
   s_entered = n;
+  memset(&n, 0, sizeof(n));
   httpd_resp_sendstr(req, "ok");
   cmd_t cmd = CMD_SAVED;
   xQueueSend(s_cmds, &cmd, 0);
@@ -349,7 +314,8 @@ static bool run_setup(void) {
   portEXIT_CRITICAL(&s_lock);
   set_state(WIFI_TIME_SETUP, NULL, NULL);
 
-  if (radio_on() != ESP_OK) return false;
+  radio_off();  // starts afresh
+  if (wifi_on() != ESP_OK) return false;
   scan();
   esp_wifi_stop();
   wifi_config_t cfg = {.ap = {.ssid = WIFI_SETUP_SSID, .ssid_len = strlen(WIFI_SETUP_SSID), .channel = 1,
@@ -380,7 +346,7 @@ static bool run_setup(void) {
   bool saved = false;
   cmd_t cmd;
   while (xQueueReceive(s_cmds, &cmd, pdMS_TO_TICKS(SETUP_TIMEOUT_MS)) == pdTRUE) {
-    if (cmd == CMD_SETUP) continue;
+    if (cmd == CMD_SETUP || cmd == CMD_LOOK) continue;
     saved = cmd == CMD_SAVED;
     break;
   }
@@ -394,27 +360,60 @@ static bool run_setup(void) {
 }
 
 static void wifi_task(void *arg) {
-  TickType_t wait = 0;  // check straight away
+  TickType_t check_at = xTaskGetTickCount();  // straight away
+  TickType_t join_at = check_at;              // when to try the network again
+  uint32_t join_wait_ms = 0;
   while (1) {
+    const TickType_t now = xTaskGetTickCount();
+    const bool known = s_net.ssid[0];
+    const bool check = known && (int32_t)(now - check_at) >= 0;
+    const bool rejoin = known && s_stay && !wifi_joined() && (int32_t)(now - join_at) >= 0;
+    if (check) {
+      const bool ok = check_time(&s_net, false);
+      check_at = xTaskGetTickCount() + LONG_MS_TO_TICKS(ok ? CHECK_EVERY_MS : RETRY_EVERY_MS);
+    } else if (rejoin) {
+      wifi_join(s_net.ssid, s_net.pass);
+    }
+    if (check || rejoin) {
+      // 1, 2, 4, 8 and then every 30s.
+      join_wait_ms = wifi_joined() ? 0 : (join_wait_ms >= 8000 ? LOST_WAIT_MAX_MS : (join_wait_ms ? join_wait_ms * 2 : 1000));
+      join_at = xTaskGetTickCount() + pdMS_TO_TICKS(join_wait_ms);
+      continue;
+    }
+    if (!s_stay) radio_off();
+
+    TickType_t wait = portMAX_DELAY;
+    if (known) wait = check_at - now;
+    if (known && s_stay && !wifi_joined() && join_at - now < wait) wait = join_at - now;
     cmd_t cmd;
-    if (xQueueReceive(s_cmds, &cmd, wait) == pdTRUE) {
-      if (cmd != CMD_SETUP) continue;
-      wifi_time_status_t before = wifi_time_status();
-      if (!run_setup()) {
-        set_state(before.state, before.ssid, before.problem);
-        continue;
-      }
-      if (check_time(&s_entered, true)) s_net = s_entered;
+    if (xQueueReceive(s_cmds, &cmd, wait) != pdTRUE) continue;
+    if (cmd == CMD_LOOK) {
+      join_wait_ms = 0;
+      join_at = xTaskGetTickCount();
+    }
+    if (cmd != CMD_SETUP) continue;
+    wifi_time_status_t before = wifi_time_status();
+    if (run_setup()) {
+      const bool ok = check_time(&s_entered, true);
+      if (ok) s_net = s_entered;
       else load_network();  // joined but no internet: it was saved; otherwise the old one stands
       memset(&s_entered, 0, sizeof(s_entered));
-      wait = LONG_MS_TO_TICKS(RETRY_EVERY_MS);
-      if (wifi_time_status().state == WIFI_TIME_OK) wait = LONG_MS_TO_TICKS(CHECK_EVERY_MS);
-    } else if (s_net.ssid[0]) {
-      wait = LONG_MS_TO_TICKS(check_time(&s_net, false) ? CHECK_EVERY_MS : RETRY_EVERY_MS);
+      check_at = xTaskGetTickCount() + LONG_MS_TO_TICKS(ok ? CHECK_EVERY_MS : RETRY_EVERY_MS);
     } else {
-      wait = portMAX_DELAY;
+      set_state(before.state, before.ssid, before.problem);
     }
+    join_at = xTaskGetTickCount();
   }
+}
+
+static void send_cmd(cmd_t cmd) { xQueueSend(s_cmds, &cmd, 0); }
+
+static void lost(void) { send_cmd(CMD_LOOK); }
+
+void wifi_time_stay_on(bool on) {
+  if (on == s_stay) return;
+  s_stay = on;
+  send_cmd(CMD_LOOK);
 }
 
 void wifi_time_init(void) {
@@ -422,17 +421,11 @@ void wifi_time_init(void) {
   use_time_zone(s_net.tz);
   if (s_net.ssid[0]) set_state(WIFI_TIME_JOINING, s_net.ssid, NULL);
 
-  ESP_ERROR_CHECK(esp_netif_init());
-  ESP_ERROR_CHECK(esp_event_loop_create_default());
-  ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL));
-  ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL));
-  esp_log_level_set("wifi", ESP_LOG_WARN);  // it logs the network's name otherwise
-  s_events = xEventGroupCreate();
+  wifi_init();
   s_cmds = xQueueCreate(4, sizeof(cmd_t));
+  wifi_on_lost(lost);
   xTaskCreate(wifi_task, "wifi_time", 5120, NULL, 2, NULL);
 }
-
-static void send_cmd(cmd_t cmd) { xQueueSend(s_cmds, &cmd, 0); }
 
 void wifi_time_start_setup(void) { send_cmd(CMD_SETUP); }
 void wifi_time_stop_setup(void) {

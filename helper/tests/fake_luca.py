@@ -26,6 +26,7 @@ from websockets.asyncio.client import ClientConnection, connect
 from app.device import sound
 from app.device.messages import (
     PROTOCOL,
+    Alarm,
     ConfirmAnswer,
     ConfirmAsk,
     ConfirmClose,
@@ -63,6 +64,7 @@ class FakeLuca:
         self.session = ""
         self.turn = 0
         self.answers_tools = True
+        self.before: State | None = None
         self.on_message: Callable[[FromHelper], None] = lambda _: None
         self.on_sound: Callable[[bytes], None] = lambda _: None
 
@@ -115,8 +117,40 @@ class FakeLuca:
             self.on_message(message)
 
     def _run_tool(self, name: str, args: dict[str, Any]) -> tuple[bool, str]:
-        timers = self.state.timers
+        state, timers = self.state, self.state.timers
+        if name == "undo":
+            if self.before is None:
+                return False, "There is nothing to undo."
+            self.state, self.before = self.before, None
+            return True, "It is back as it was"
+        if name.endswith((".set", ".start", ".stop", ".off")):
+            self.before = state.model_copy(deep=True)
         match name:
+            case "alarm.set":
+                alarm = Alarm(
+                    id=len(state.alarms) + 1, time=args["time"], days=args["days"], label=args["label"]
+                )
+                state.alarms.append(alarm)
+                return True, f"Alarm set: {alarm.time} {alarm.label}"
+            case "alarm.list":
+                return True, "; ".join(
+                    f"{a.id}: {a.time} {a.label}" for a in state.alarms
+                ) or "There are no alarms."
+            case "alarm.off":
+                left = [a for a in state.alarms if a.id != args["alarm"]]
+                if len(left) == len(state.alarms):
+                    return False, "There is no such alarm."
+                state.alarms[:] = left
+                return True, "Deleted"
+            case "stopwatch.start" | "stopwatch.pause" | "stopwatch.reset" | "stopwatch.check":
+                return True, "Stopwatch at 0:12"
+            case "dice.roll":
+                return True, "Rolled 3 and 5, 8 in all"
+            case "coin.flip":
+                return True, "It landed on heads"
+            case "brightness.set" | "volume.set" | "theme.set" | "quiet.set":
+                setattr(state, name.removesuffix(".set"), args["value"])
+                return True, f"{name.removesuffix('.set')} is {args['value']}"
             case "timer.start":
                 timers[:] = [Timer(label=args.get("label", ""), seconds_left=args["seconds"])]
                 return True, f"Timer running, {args['seconds'] // 60}:{args['seconds'] % 60:02}"

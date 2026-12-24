@@ -148,9 +148,15 @@ def _error(status: int, code: str, message: str, retry: bool) -> JSONResponse:
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    app = create_app(load_settings())
+    settings = load_settings()
+    app = create_app(settings)
     uvicorn.run(
-        app, host="127.0.0.1", port=8010, ws_ping_interval=25, ws_ping_timeout=25, log_level="warning"
+        app,
+        host=settings.host,
+        port=settings.port,
+        ws_ping_interval=25,
+        ws_ping_timeout=25,
+        log_level="warning",
     )
 
 

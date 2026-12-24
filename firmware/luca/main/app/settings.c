@@ -22,7 +22,7 @@ static const struct {
     {"mood", offsetof(settings_t, mood), 0, 1 + MOOD_LAST_TO_CHOOSE, 0},
     {"focus", offsetof(settings_t, focus_min), FOCUS_STEP_MIN, FOCUS_MAX_MIN, 25},
     {"break", offsetof(settings_t, break_min), 1, BREAK_MAX_MIN, 5},
-    {"listen", offsetof(settings_t, listen), 0, 1, 0},
+    {"listen", offsetof(settings_t, listen), 0, LISTEN_TALK, LISTEN_OFF},
     {"quiet", offsetof(settings_t, quiet), 0, 1, 0},
 };
 #define FIELD_COUNT (sizeof(FIELDS) / sizeof(FIELDS[0]))

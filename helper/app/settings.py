@@ -17,6 +17,10 @@ class Settings(BaseSettings):
     google_api_key: SecretStr = Field(min_length=1)
     tavily_api_key: SecretStr | None = None
 
+    # 0.0.0.0 lets Luca reach it over your own Wi-Fi; as it is, only this computer can.
+    host: str = "127.0.0.1"
+    port: int = Field(default=8010, ge=1, le=65_535)
+
     voice_model: str = "gemini-4-live"
     voice_model_backup: str = "gemini-3.8-live"
     voice: str = "Zephyr"

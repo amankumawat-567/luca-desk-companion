@@ -100,8 +100,11 @@ void settings_touch(bool touched, int x, gesture_type_t g, uint32_t now_ms) {
   }
 
   if (app.set_page == SET_VOICE && g == GESTURE_TAP) {
-    app.settings.listen = !app.settings.listen;
-    sound_play(&SND_TAP);
+    const int choice = ui_voice_at(app.gesture.press_x, app.gesture.press_y);
+    if (choice >= 0) {
+      app.settings.listen = (uint8_t)choice;
+      sound_play(&SND_TAP);
+    }
   }
 
   if (app.set_page == SET_QUIET && g == GESTURE_TAP) {

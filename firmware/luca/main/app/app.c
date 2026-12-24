@@ -11,6 +11,7 @@
 #include "face/dice.h"
 #include "time/clock.h"
 #include "time/wifi_time.h"
+#include "voice/talk.h"
 #include "voice/voice.h"
 
 static const char *TAG = "luca";
@@ -31,7 +32,7 @@ void react_to_pat(uint32_t now_ms) {
 }
 
 // Without a sound: Luca never makes noise unless it is touched, shaken or
-// its timer ends.
+// talked to, or its timer ends.
 void react_to_name(uint32_t now_ms) {
   mood_player_name(&app.mood, now_ms);
   app.heard_ms = now_ms;
@@ -39,13 +40,19 @@ void react_to_name(uint32_t now_ms) {
   ESP_LOGI(TAG, "name");
 }
 
-// Wi-Fi needs the memory listening uses, so it waits while the radio is on —
-// and on the Wi-Fi page, so the memory is free before setup can start.
+// Setting up Wi-Fi needs the memory listening uses, so listening waits: on the
+// Wi-Fi page already, so the memory is free before setup can start.
 static void voice_tick(uint32_t now_ms) {
-  const wifi_time_state_t wifi = wifi_time_status().state;
-  const bool radio = app.set_page == SET_WIFI || wifi == WIFI_TIME_SETUP || wifi == WIFI_TIME_JOINING;
-  voice_listen(app.settings.listen && !radio);
-  if (voice_take_heard() && app.settings.listen && !app.alert && !alarm_is_ringing()) react_to_name(now_ms);
+  const bool setup = app.set_page == SET_WIFI || wifi_time_status().state == WIFI_TIME_SETUP;
+  voice_listen(app.settings.listen && !setup);
+  if (!voice_take_heard() || !app.settings.listen) return;
+  if (app.alert || alarm_is_ringing()) {
+    talk_end();
+  } else if (!talking()) {
+    const bool was_asleep = app.mood.playing == MOOD_ASLEEP;
+    react_to_name(now_ms);
+    talking_name(was_asleep, now_ms);
+  }
 }
 
 void react_to_shake(uint32_t now_ms) {
@@ -82,17 +89,21 @@ static void dice_gesture(gesture_type_t g, bool shaken, uint32_t now_ms) {
   }
 }
 
-void change_volume(int step, uint32_t now_ms) {
-  int v = app.settings.volume + step;
-  if (v >= 0 && v <= VOLUME_MAX) app.settings.volume = (uint8_t)v;
+void volume_show(uint32_t now_ms) {
   s_volume_shown = true;
   s_volume_shown_ms = now_ms;
-  mood_player_stay_awake(&app.mood, now_ms);
-  app.settings_used_ms = now_ms;
   if (lvgl_port_lock(0)) {
     ui_volume_show(app.settings.volume);
     lvgl_port_unlock();
   }
+}
+
+void change_volume(int step, uint32_t now_ms) {
+  int v = app.settings.volume + step;
+  if (v >= 0 && v <= VOLUME_MAX) app.settings.volume = (uint8_t)v;
+  mood_player_stay_awake(&app.mood, now_ms);
+  app.settings_used_ms = now_ms;
+  volume_show(now_ms);
   speaker_set_volume(app.settings.volume);
   sound_play(&SND_TAP);
   ESP_LOGI(TAG, "volume %d", app.settings.volume);
@@ -119,6 +130,7 @@ static void power_pressed(uint32_t now_ms) {
   const bool was_night = app.night;
   mood_player_stay_awake(&app.mood, now_ms);
   if (alarm_is_ringing()) alarm_answer(false, now_ms);
+  else if (talking()) talking_stop("button", now_ms);
   else if (was_night) react_to_pat(now_ms);          // just wakes it
   else if (app.alert) alert_end(PAGE_FACE, now_ms);  // enough: no break, no fuss
   else settings_open(settings_are_open() ? SET_NONE : SET_BRIGHTNESS, now_ms);
@@ -128,6 +140,7 @@ void app_init(uint32_t now_ms) {
   srand(esp_random());  // a different sequence of moods every boot
   app.settings = settings_load();
   alarms_load();
+  talking_init();
   speaker_set_volume(app.settings.volume);
   speaker_set_quiet(app.settings.quiet);
   if (lvgl_port_lock(0)) {
@@ -150,6 +163,7 @@ void app_frame(bool touched, int x, int y, bool shaken, uint32_t now_ms) {
   alarm_tick(now_ms);
   timer_tick(now_ms);
   voice_tick(now_ms);
+  talking_tick(now_ms);
 
   const view_t view = view_current();
   app.gesture.holds = view == VIEW_RINGING || view == VIEW_STOPWATCH;
@@ -158,11 +172,16 @@ void app_frame(bool touched, int x, int y, bool shaken, uint32_t now_ms) {
     if (g == GESTURE_TAP || g == GESTURE_HOLD) alarm_answer(g == GESTURE_HOLD, now_ms);
   } else if (view == VIEW_ALERT) {
     if (g == GESTURE_TAP || g >= GESTURE_SWIPE_UP || shaken) alert_answer(now_ms);
+  } else if (talking() && talking_touch(g, now_ms)) {
+    // Enough of that, or an answer.
+  } else if (view == VIEW_SORRY) {
+    if (g == GESTURE_TAP || g >= GESTURE_SWIPE_UP) talking_sorry_seen(now_ms);
   } else if (settings_are_open()) {
     settings_touch(touched, x, g, now_ms);
   } else if (app.alarm_page != ALARM_PAGE_NONE) {
     alarms_touch(touched, g, now_ms);
   } else if (g == GESTURE_SWIPE_LEFT || g == GESTURE_SWIPE_RIGHT) {
+    talking_stop("swipe", now_ms);
     int page = (int)app.page + (g == GESTURE_SWIPE_LEFT ? 1 : -1);
     if (page >= 0 && page < PAGE_COUNT) view_go_to((page_t)page, now_ms);
   } else if (view == VIEW_TIMER) {
@@ -201,7 +220,7 @@ void app_frame(bool touched, int x, int y, bool shaken, uint32_t now_ms) {
       mood_player_late(&app.mood, hour >= 22 || hour < 6);
     }
   }
-#if LUCA_SELFTEST != 10
+#if LUCA_SELFTEST < 10
   settings_tick(&app.settings, now_ms);
 #endif
   night_tick(now_ms);

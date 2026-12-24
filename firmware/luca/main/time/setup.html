@@ -16,19 +16,29 @@ select,input{background:#36261b;color:#fff1e4}
 button{margin-top:24px;background:#ff9b49;color:#100b08;font-weight:600}
 .show{display:flex;gap:10px;align-items:center;color:#b89c88}
 .show input{width:20px;height:20px}
+details{margin-top:20px}
+summary{color:#b89c88;padding:6px 0}
+.small{font-size:14px;margin:10px 0 0}
 [hidden]{display:none}
 </style>
 <main>
 <div class="eyes" aria-hidden="true"><i></i><i></i></div>
 <form id="form">
 <h1>Let Luca set its own clock</h1>
-<p>Luca joins your Wi-Fi briefly to check the time, then switches it off again.</p>
+<p>Luca joins your Wi-Fi briefly to check the time, then switches it off again. To talk, it stays connected.</p>
 <label for="net">Wi-Fi network</label>
 <select id="net"><option value="">Other…</option></select>
 <div id="other"><label for="ssid">Network name</label><input id="ssid" maxlength="32" autocapitalize="off" autocorrect="off"></div>
 <label for="pass">Password</label>
 <input id="pass" type="password" maxlength="63" autocapitalize="off" autocorrect="off">
 <label class="show"><input id="show" type="checkbox">Show password</label>
+<details><summary>Talking to Luca (optional)</summary>
+<label for="helper">Your helper's address</label>
+<input id="helper" maxlength="127" inputmode="url" placeholder="my-helper.onrender.com" autocapitalize="off" autocorrect="off" spellcheck="false">
+<label for="token">Luca's token (DEVICE_TOKEN)</label>
+<input id="token" type="password" maxlength="95" autocomplete="off">
+<p class="small">Leave both empty to keep what Luca already has.</p>
+</details>
 <button>Save</button>
 <p id="err" role="alert" style="margin-top:14px;color:#fff1e4"></p>
 </form>
@@ -72,8 +82,13 @@ if(typeof document!=='undefined'){
     const ssid=net.value||$('ssid').value, pass=$('pass').value;
     if(!ssid) return $('err').textContent='Type the name of your network.';
     if(pass&&pass.length<8) return $('err').textContent='Wi-Fi passwords have at least 8 characters.';
-    fetch('/save',{method:'POST',body:new URLSearchParams({ssid,pass,tz:posixTZ()})})
-      .then(r=>{if(!r.ok)throw 0;$('form').hidden=true;$('done').hidden=false})
+    const helper=$('helper').value.trim(), token=$('token').value.trim();
+    if(!helper!==!token) return $('err').textContent='Talking needs both the address and the token.';
+    fetch('/save',{method:'POST',body:new URLSearchParams({ssid,pass,tz:posixTZ(),helper,token})})
+      .then(async r=>{
+        if(!r.ok) return $('err').textContent=await r.text();
+        $('form').hidden=true;$('done').hidden=false;
+      })
       .catch(()=>{$('err').textContent="That didn't reach Luca. Check you're still on its network, then try again."});
   };
 }

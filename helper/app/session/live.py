@@ -129,6 +129,8 @@ def _config(
                 silence_duration_ms=END_OF_SPEECH_MS
             )
         ),
+        # With Google's own choice it said "setting your timer" one time in four, and set nothing.
+        thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.MINIMAL),
         input_audio_transcription=types.AudioTranscriptionConfig(),
         output_audio_transcription=types.AudioTranscriptionConfig(),
     )

@@ -24,6 +24,13 @@ void sound_play_pat(void);  // one of three, never the same twice in a row
 
 bool speaker_playing(void);  // one of Luca's own sounds; music doesn't count
 
+// Luca's voice: 24 kHz, 16 bit, one channel. Never waits; false if it is too
+// far ahead (30s). It is heard in quiet mode too: you asked.
+bool speaker_voice_write(const int16_t *samples, size_t count);
+void speaker_voice_stop(void);     // at once, dropping what is waiting
+bool speaker_voice_playing(void);  // or about to
+float speaker_voice_level(void);   // how loud, 0..1, before the volume
+
 // Music: 48 kHz, 16 bit, stereo. Writing waits for room, and returns false
 // once music is switched off.
 bool speaker_music(bool on);

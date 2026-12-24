@@ -39,13 +39,23 @@ void ui_time_set(const struct tm *t);
 void ui_wifi_set(const wifi_time_status_t *w);
 
 // Fills in the voice page. Cheap to call every frame.
-typedef enum { VOICE_UI_OFF, VOICE_UI_LISTENING, VOICE_UI_HEARD, VOICE_UI_PAUSED, VOICE_UI_FAILED } voice_ui_t;
-void ui_voice_set(bool on, voice_ui_t state);
+typedef enum {
+  VOICE_UI_OFF,
+  VOICE_UI_NAME,
+  VOICE_UI_TALK,
+  VOICE_UI_NO_HELPER,
+  VOICE_UI_WRONG_TOKEN,
+  VOICE_UI_STARTING,
+  VOICE_UI_HEARD,
+  VOICE_UI_FAILED,
+} voice_ui_t;
+void ui_voice_set(int listen, voice_ui_t state);  // listen: a listen_t
 void ui_quiet_set(bool on);  // the same for the quiet mode page
 
 // Where touches land.
 bool ui_on_slider(int y);
 int ui_brightness_at(int x);
+int ui_voice_at(int x, int y);  // a listen_t, or -1
 int ui_mood_at(int x, int y);  // a settings_t mood, or -1
 clock_field_t ui_time_field_at(set_page_t page, int x);  // on the time and date pages
 
@@ -79,6 +89,14 @@ alarm_part_t ui_alarm_part_at(int x, int y);
 typedef enum { ALARM_NOTE_NONE, ALARM_NOTE_RINGING, ALARM_NOTE_MISSED } alarm_note_t;
 void ui_alarm_note(alarm_note_t note, const alarm_t *a);  // under the eyes
 void ui_stopwatch(int64_t ms, bool running);              // below 0 hides it
+
+// ui_talk.c: a question that needs your yes, and why Luca can't talk.
+void ui_talk_create(lv_obj_t *screen);
+void ui_question_set(const char *text);
+void ui_question_show(bool on, uint32_t color);
+bool ui_question_is_long(void);      // so long that the eyes have to make room
+int ui_question_at(int x, int y);  // 1 yes, 0 no, -1 neither
+void ui_sorry(const char *text);     // under closed eyes; NULL hides it. Cheap to call every frame.
 
 typedef enum { DICE_UI_NONE, DICE_UI_WAITING, DICE_UI_ROLLING, DICE_UI_LANDED } dice_ui_t;
 void ui_dice_show(dice_ui_t mode, int total);  // Cheap to call every frame.

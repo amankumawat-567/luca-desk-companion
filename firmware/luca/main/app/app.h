@@ -5,6 +5,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "app/settings.h"
+#include "cJSON.h"
 #include "face/mood_player.h"
 #include "input/gesture.h"
 #include "time/alarm.h"
@@ -16,6 +17,8 @@ typedef enum { PAGE_DICE = 0, PAGE_FACE, PAGE_CLOCK, PAGE_TIMER, PAGE_STOPWATCH,
 
 typedef enum { ALARM_PAGE_NONE = 0, ALARM_PAGE_LIST, ALARM_PAGE_EDIT } alarm_page_t;  // over the clock
 
+#define TIMER_LABEL 25
+
 typedef struct {
   settings_t settings;
   mood_player_t mood;
@@ -26,6 +29,7 @@ typedef struct {
   uint32_t settings_used_ms;  // last touch or button while open
 
   focus_timer_t timer;
+  char timer_label[TIMER_LABEL];  // only set by voice
   bool edit_break;      // the ready page is setting the break's length
   timer_phase_t alert;  // which phase ended; TIMER_READY: no alert
   uint32_t alert_t0_ms;
@@ -58,12 +62,14 @@ void react_to_name(uint32_t now_ms);
 void react_to_shake(uint32_t now_ms);
 void roll_dice(uint32_t now_ms);
 void flip_coin(uint32_t now_ms);
+void volume_show(uint32_t now_ms);  // the level, for a moment
 void change_volume(int step, uint32_t now_ms);
 
 // view.c: what's on screen. A ringing alarm covers the timer's alert, which
-// covers settings, which cover the alarm pages and the page.
+// covers settings, which cover a question that needs your yes, then the alarm
+// pages and the page.
 typedef enum { VIEW_DICE, VIEW_FACE, VIEW_CLOCK, VIEW_TIMER, VIEW_SETTINGS, VIEW_THEME, VIEW_ALERT,
-               VIEW_STOPWATCH, VIEW_ALARMS, VIEW_ALARM_EDIT, VIEW_RINGING } view_t;
+               VIEW_STOPWATCH, VIEW_ALARMS, VIEW_ALARM_EDIT, VIEW_RINGING, VIEW_QUESTION, VIEW_SORRY } view_t;
 
 view_t view_current(void);
 void view_create(void);                // LVGL lock held
@@ -89,6 +95,7 @@ void alert_end(page_t page, uint32_t now_ms);
 
 // alarm_pages.c: the alarms, and the stopwatch.
 void alarms_load(void);  // NVS must be initialised
+void alarms_save(void);
 void alarms_open(alarm_page_t page, uint32_t now_ms);
 void alarms_touch(bool touched, gesture_type_t g, uint32_t now_ms);
 void alarm_tick(uint32_t now_ms);
@@ -96,6 +103,21 @@ bool alarm_is_ringing(void);
 void alarm_answer(bool stop, uint32_t now_ms);  // or snooze
 int64_t app_stopwatch_ms(void);
 void stopwatch_gesture(gesture_type_t g);
+
+// talking.c: a conversation with the helper.
+void talking_init(void);
+void talking_tick(uint32_t now_ms);
+bool talking(void);
+bool talking_name(bool was_asleep, uint32_t now_ms);  // it heard its name: true if that starts one
+void talking_stop(const char *reason, uint32_t now_ms);
+bool talking_touch(gesture_type_t g, uint32_t now_ms);
+bool talking_is_asking(void);
+const char *talking_sorry(void);  // why it can't talk, for the screen; or NULL
+void talking_sorry_seen(uint32_t now_ms);
+
+// voice_tools.c: what the helper can ask of Luca. Writes the answer into text.
+bool voice_tool(const char *name, const cJSON *args, char *text, size_t size, uint32_t now_ms);
+void voice_tools_forget(void);
 
 // selftest.c: runs a script instead of waiting for touches. Only built with
 // idf.py -DLUCA_SELFTEST=1.

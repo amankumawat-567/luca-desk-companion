@@ -17,6 +17,7 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus
 from app.main import create_app
 from app.session.conversation import Limits
 from app.session.live import Call, LiveFailed, LucaSaid, Speech, YouSaid
+from app.tools.core import CORE
 from tests.fake_luca import FakeLuca, fake_luca
 from tests.scripted import DEVICE, OWNER, ScriptedLive, settings, until
 
@@ -77,7 +78,7 @@ async def test_a_timer_by_voice(start: Start) -> None:
         await luca.speak(LOUD)  # before anyone is ready: kept, not lost
         await until(lambda: "session.ready" in types(luca))
         await until(lambda: helper.live.heard == LOUD)
-        assert {t["name"] for t in helper.live.tools} == {"timer", "mood", "music", "find"}
+        assert {t["name"] for t in helper.live.tools} == {t.name for t in CORE}
 
         helper.live.do(YouSaid("25 minute timer"), Call("g1", "timer", {"action": "start", "seconds": 1500}))
         await until(lambda: helper.live.answers)
@@ -287,3 +288,39 @@ async def test_odd_messages_do_no_harm(start: Start) -> None:
             await luca.send_raw(odd)
         await talk(luca)
         assert types(luca) == ["welcome", "error", "error", "error", "session.ready"]
+
+
+async def test_each_of_lucas_own_tools_by_voice(start: Start) -> None:
+    calls: list[tuple[str, dict[str, Any], str]] = [
+        (
+            "alarm",
+            {"action": "set", "time": "07:30", "days": ["mon"], "label": "Gym"},
+            "Alarm set: 07:30 Gym",
+        ),
+        ("alarm", {"action": "list"}, "1: 07:30 Gym"),
+        ("alarm", {"action": "off", "alarm": 1}, "Deleted"),
+        ("undo", {}, "It is back as it was"),
+        ("alarm", {"action": "list"}, "1: 07:30 Gym"),
+        ("stopwatch", {"action": "start"}, "Stopwatch at 0:12"),
+        ("roll", {"what": "coin"}, "It landed on heads"),
+        ("settings", {"volume": 80}, "volume is 80"),
+        ("settings", {"quiet": False}, "quiet is False"),
+    ]
+    refused: list[tuple[str, dict[str, Any]]] = [
+        ("alarm", {"action": "set"}),
+        ("alarm", {"action": "set", "time": "25:00"}),
+        ("alarm", {"action": "off"}),
+        ("settings", {}),
+        ("settings", {"volume": 80, "brightness": 20}),
+        ("settings", {"theme": "Red"}),
+    ]
+    async with start() as helper, helper.luca() as luca:
+        await talk(luca)
+        for i, (name, args, said) in enumerate(calls):
+            helper.live.do(Call(f"c{i}", name, args))
+            await until(lambda i=i: len(helper.live.answers) > i)
+            assert helper.live.answers[i][1] == {"output": said}
+        for i, (name, args) in enumerate(refused, len(calls)):
+            helper.live.do(Call(f"c{i}", name, args))
+            await until(lambda i=i: len(helper.live.answers) > i)
+            assert "error" in helper.live.answers[i][1]

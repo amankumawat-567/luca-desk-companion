@@ -188,6 +188,16 @@ dependencies:
       registry_url: https://components.espressif.com/
       type: service
     version: 1.0.7
+  espressif/esp_websocket_client:
+    component_hash: 5a1afd42ebf82269a50245fcc163c69e1b71b3c9d920836d8ddcc47cbadac398
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.9.0
   espressif/gmf_audio:
     component_hash: 41371f80510635c1c2cc69b7828b5ced06bfce49e2b34b652830a36a99a0a6b8
     dependencies:
@@ -271,12 +281,13 @@ direct_dependencies:
 - espressif/esp_audio_render
 - espressif/esp_lvgl_port
 - espressif/esp_player
+- espressif/esp_websocket_client
 - espressif/gmf_audio
 - espressif/gmf_core
 - espressif/gmf_io
 - espressif/media_lib_sal
 - idf
 - lvgl/lvgl
-manifest_hash: 98fc3a4fecf5b5488413476f21015164670b7bf4498e7286c031ca4bdbfa6ce2
+manifest_hash: a044caeba062e9214ac4a4620942ab2327092e53827e9f0b4d4d754b3d7089d3
 target: esp32s3
 version: 2.0.0

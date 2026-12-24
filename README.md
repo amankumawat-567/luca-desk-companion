@@ -10,7 +10,7 @@
 
 Luca sits on your desk and drifts between moods. Pat it, or say “Hey Luca”, and it cheers up. Shake it and it gets dizzy. Leave it alone and it falls asleep. It's also a clock, a focus timer, a pair of dice and a coin, all drawn with the same two eyes.
 
-It stays quiet unless you touch it or a timer ends, and it works without an account, an app or the cloud. Wi-Fi is optional, and only used to set the clock.
+It stays quiet unless you touch it, talk to it or a timer ends, and it works without an account, an app or the cloud. Wi-Fi is optional: it sets the clock, and lets Luca talk if you run its [helper](helper/).
 
 <p align="center">
   <img src="docs/images/screens.png" alt="Luca's screens: focus time left, clock, focus timer, dice, time is up, brightness, mood, themes and Wi-Fi setup" width="760">
@@ -29,7 +29,7 @@ Luca runs on a **Cheeko Gotchi v1.2**, an ESP32-S3 board with a touch screen, sp
 | Microphones | ES7210 (I²C `0x40`) | Hearing “Hey Luca”, if you switch it on |
 | Motion | LIS2DH12 (I²C `0x19`) | Shakes |
 | Buttons | Power, + and − | Settings and volume |
-| Wi-Fi | ESP32-S3, 2.4 GHz | Setting the clock |
+| Wi-Fi | ESP32-S3, 2.4 GHz | Setting the clock, and talking |
 | Power | USB-C, or the built-in battery | |
 
 Luca also uses the chip's 8 MB of extra memory (PSRAM), which takes GPIO 33 to 37 for itself. Bluetooth isn't used.
@@ -84,11 +84,15 @@ Three things on the unit Luca was built on differ from the board's own notes, or
 
 **Stopwatch.** Tap to start or pause, hold to reset. It keeps counting while you look at other pages.
 
-**Settings.** Swipe up and down for brightness, mood, theme, time, date, Wi-Fi, voice and quiet mode. In quiet mode only alarms make a sound. Luca picks its own moods until you choose one. The three themes, Lucky, Cream and Sky, each have their own eye shape.
+**Settings.** Swipe up and down for brightness, mood, theme, time, date, Wi-Fi, voice and quiet mode. In quiet mode Luca makes no chirps; alarms still ring, and it still answers you. Luca picks its own moods until you choose one. The three themes, Lucky, Cream and Sky, each have their own eye shape.
 
-**Hey Luca.** Off until you switch it on, on the Voice page in settings. Luca grows a pair of ears while it can hear its name. The listening happens on the device: no sound is saved or sent, and when it's off the microphones aren't read at all. It uses more power, so it works best plugged in. To teach it another name, see [`wakeword`](wakeword/).
+**Hey Luca.** Off until you choose Name or Talk on the Voice page in settings. Luca grows a pair of ears while it can hear its name. With Name, Luca looks up when you call it. All the listening happens on the device: no sound is saved or sent, and when it's off the microphones aren't read at all. It uses more power, so it works best plugged in. To teach it another name, see [`wakeword`](wakeword/).
 
-**Setting the clock by Wi-Fi.** Tap the Wi-Fi settings page and scan the code with your phone. Pick your network on the page that opens, and type its password. Luca then checks the time at start-up and once a day, with Wi-Fi off in between. The password is stored on the device unencrypted. The board has no battery-backed clock, so without Wi-Fi the time needs setting again after a full power-off.
+**Talking.** With Talk, Luca answers. Say "Hey Luca" and carry on: ask it something, or tell it to set a timer, an alarm, the stopwatch, the brightness, the volume or the theme, or to roll the dice. The screen goes to the page where it happened. "Cancel" takes back the last change. Tap to stop it speaking, swipe to end the chat; it also ends after 8 seconds of quiet. If something needs your yes, the question shows on screen.
+
+Talking needs the [helper](helper/), a small program you run yourself, and sends what the microphones hear to Google from "Hey Luca" until the chat ends. While a computer is plugged in, Luca stays connected and answers in a second or two. Otherwise it joins Wi-Fi after hearing its name, which takes 3 to 4 seconds more. Without Wi-Fi or the helper, everything else carries on.
+
+**Setting the clock by Wi-Fi.** Tap the Wi-Fi settings page and scan the code with your phone. Pick your network on the page that opens, and type its password. Luca then checks the time at start-up and once a day, with Wi-Fi off in between unless it talks. For talking, open that page's last part and add your helper's address and `DEVICE_TOKEN`. The password and the token are stored on the device unencrypted. The board has no battery-backed clock, so without Wi-Fi the time needs setting again after a full power-off.
 
 ## Building it
 
@@ -115,11 +119,12 @@ The code is in [`firmware/luca/main`](firmware/luca/main/), one folder per subje
 | `app` | Pages, settings and reactions |
 | `board` | The hardware: screen, touch, speaker, motion, buttons |
 | `face` | Moods, animation and drawing |
+| `link` | Wi-Fi, and the connection to the helper |
 | `input` | Telling pats from swipes, and shakes from desk bumps |
 | `sound` | Sounds, as lists of notes |
 | `time` | Clock, focus timer and Wi-Fi time |
 | `ui` | Text, settings pages and colours |
-| `voice` | Listening for its name |
+| `voice` | Listening for its name, and talking |
 
 ## Contributing
 

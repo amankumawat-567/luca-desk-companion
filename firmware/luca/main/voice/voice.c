@@ -9,7 +9,12 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "voice/talk.h"
 #include "voice/wake_word.h"
+
+#if LUCA_SELFTEST >= 11
+void selftest_say(int16_t *samples, int count);  // app/selftest.c
+#endif
 
 static const char *TAG = "luca-voice";
 
@@ -46,9 +51,14 @@ static void listen_task(void *arg) {
     int16_t samples[MIC_CHUNK];
     ok = microphone_read(samples, MIC_CHUNK);
     if (!ok) break;
+#if LUCA_SELFTEST >= 11
+    selftest_say(samples, MIC_CHUNK);
+#endif
     const int64_t start_us = esp_timer_get_time();
-    if (speaker_playing()) wake_word_ignore(OWN_SOUND_MS);
-    if (wake_word_hear(samples, MIC_CHUNK)) {
+    if (speaker_playing() || speaker_voice_playing()) wake_word_ignore(OWN_SOUND_MS);
+    const bool name = wake_word_hear(samples, MIC_CHUNK);
+    talk_hear(samples, MIC_CHUNK, name);
+    if (name) {
       s_heard = true;
       ESP_LOGI(TAG, "heard \"%s\"", WAKE_WORD_PHRASE);
     }

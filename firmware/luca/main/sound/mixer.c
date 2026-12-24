@@ -40,7 +40,8 @@ void mixer_run(mixer_t *m, const mix_input_t *in, int16_t out[MIX_FRAMES * 2]) {
     const float own = (has_sound ? sound[i] : 0) + (has_voice ? voice[i] : 0);
     for (int c = 0; c < 2; c++) {
       const float v = own + (in->music ? in->music[i * 2 + c] * in->gain * m->music_level : 0);
-      out[i * 2 + c] = (int16_t)fmaxf(-32767, fminf(32767, v));
+      // Rounded, not cut off: that alone makes quiet music rough.
+      out[i * 2 + c] = (int16_t)lrintf(fmaxf(-32767, fminf(32767, v)));
     }
   }
 }

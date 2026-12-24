@@ -8,11 +8,17 @@ set(WAKE_WORD_MODEL "${CMAKE_CURRENT_LIST_DIR}/voice/hey_luca.tflite")
 set(WAKE_WORD "WAKE_WORD_PHRASE=\"Hey Luca\"" WAKE_WORD_CUTOFF=0.90f)
 set(MODEL_SOURCE "${CMAKE_CURRENT_LIST_DIR}/voice/wake_word_model.S")
 
+# See LUCA_SELFTEST=11 below: what it says to itself.
+if(LUCA_HELPER_URL)
+    set(SPOKEN "${LUCA_SPOKEN}")
+endif()
+
 idf_component_register(
     SRCS ${SOURCES} ${MODEL_SOURCE}
     INCLUDE_DIRS "."
-    REQUIRES driver esp_driver_usb_serial_jtag esp_adc esp_lcd esp_timer esp_lcd_jd9853 esp_lvgl_port lvgl nvs_flash esp_wifi esp_netif esp_event esp_http_server lwip esp-tflite-micro esp-micro-speech-features esp_player esp_audio_render gmf_audio gmf_core media_lib_sal
+    REQUIRES driver esp_driver_usb_serial_jtag esp_adc esp_lcd esp_timer esp_lcd_jd9853 esp_lvgl_port lvgl nvs_flash esp_wifi esp_netif esp_event json mbedtls esp_app_format esp_websocket_client esp_http_server lwip esp-tflite-micro esp-micro-speech-features esp_player esp_audio_render gmf_audio gmf_core media_lib_sal
     EMBED_TXTFILES "time/setup.html"
+    EMBED_FILES ${SPOKEN}
 )
 
 set_source_files_properties(${MODEL_SOURCE} PROPERTIES
@@ -34,6 +40,14 @@ endif()
 # once. The folder at that address holds lc.aac, he.aac, a.mp3 and he.m4a.
 if(LUCA_SOAK_URL)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE LUCA_SOAK_URL="${LUCA_SOAK_URL}")
+endif()
+
+# idf.py -DLUCA_SELFTEST=11 -DLUCA_HELPER_URL=192.168.1.20:8010
+# -DLUCA_HELPER_TOKEN=... -DLUCA_SPOKEN=/path/to/spoken.pcm build — saves the
+# helper without a phone, and talks to it with that sound instead of the
+# microphones: for each sentence its length in samples (32 bit), then 16 kHz. The token ends up inside that build, so use a folder of its own for it.
+if(LUCA_HELPER_URL)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE LUCA_HELPER_URL="${LUCA_HELPER_URL}" LUCA_HELPER_TOKEN="${LUCA_HELPER_TOKEN}")
 endif()
 
 # idf.py -DLUCA_SLEEP_AFTER_MS=10000 build — falls asleep sooner, to look at it.
