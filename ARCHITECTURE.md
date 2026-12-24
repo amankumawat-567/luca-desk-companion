@@ -342,7 +342,7 @@ No Redis: one user on one service has nothing to share between processes.
 
 ## 6. Deployment and infrastructure
 
-- **Helper:** one Docker service on Render's free plan, in Singapore. Image: Python 3.12; ffmpeg and Deno (yt-dlp needs a JavaScript engine) come with music. With a tenth of a processor, answers were as quick as without a limit.
+- **Helper:** one Docker service on Render's free plan, in Singapore. Image: Python 3.12; ffmpeg for songs. No Deno: solving YouTube's JavaScript took 40 s and 385 MB there, and yt-dlp has a way without it that takes under 5 s. With a tenth of a processor, answers were as quick as without a limit.
 - **Staying awake:** an outside monitor calls `/health` every 5 min, because the free plan sleeps after 15. One service uses at most 744 of the 750 free hours.
 - **Keeping Supabase awake:** the helper deletes old chats once a day, which counts as use.
 - **Deploying:** push to the branch Render follows. Tests run first in GitHub Actions. Deploying ends any conversation, so avoid it mid-chat.

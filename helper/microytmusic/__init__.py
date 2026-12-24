@@ -2,13 +2,14 @@
 
 FOR PERSONAL USE ONLY: it is against YouTube's terms of service. See README.md beside this file.
 
-No account, cookies or proxies. Needs ffmpeg, and Deno for yt-dlp.
+No account, cookies or proxies. Needs ffmpeg. With Deno, yt-dlp has a second way to try.
 """
 
 import asyncio
 import contextlib
 import logging
 import re
+import shutil
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -177,17 +178,29 @@ class Skip:
 
 
 def _find_link(id: str) -> _Link:
+    # The first way needs no JavaScript, which takes a small server most of a minute.
+    ways: list[dict[str, Any]] = [{"extractor_args": {"youtube": {"player_client": ["visionos"]}}}]
+    if shutil.which("deno"):
+        ways.append({})  # whatever yt-dlp thinks best
     options = {"quiet": True, "no_warnings": True, "noprogress": True, "format": FORMATS, "socket_timeout": 8}
-    try:
-        with yt_dlp.YoutubeDL(options) as ytdl:
-            found = ytdl.extract_info(f"https://music.youtube.com/watch?v={id}", download=False)
-        size = found.get("filesize")
-        return _Link(
-            found["url"], dict(found.get("http_headers") or {}), size, time.monotonic() + KEEP_LINK_S
-        )
-    except Exception as e:  # the same: another site's inner workings
-        log.warning("no link: %s", type(e).__name__)
-        raise SongFailed("YouTube does not give that song.") from e
+    for way in ways:
+        try:
+            with yt_dlp.YoutubeDL({**options, **way, "logger": _Silent()}) as ytdl:
+                found = ytdl.extract_info(f"https://music.youtube.com/watch?v={id}", download=False)
+            headers = dict(found.get("http_headers") or {})
+            return _Link(found["url"], headers, found.get("filesize"), time.monotonic() + KEEP_LINK_S)
+        except Exception as e:  # the same: another site's inner workings
+            why = "not a bot" if "not a bot" in str(e) else type(e).__name__
+            log.warning("no link: %s", why)
+    raise SongFailed("YouTube does not give that song.")
+
+
+class _Silent:
+    """yt-dlp would print to the log; what matters is said above."""
+
+    def debug(self, _: str) -> None: ...
+    def warning(self, _: str) -> None: ...
+    def error(self, _: str) -> None: ...
 
 
 def _songs(rows: list[dict[str, Any]]) -> list[Song]:

@@ -90,10 +90,10 @@ The tests need no network and no keys. `tests/test_attacks.py` tries to get some
 > [!WARNING]
 > **`microytmusic` is for personal use only.** It streams from YouTube Music without permission from YouTube, which is against its terms of service, and the songs belong to their owners. Don't use it commercially, don't offer it to other people as a service, and don't use it to keep or share copies. You use it at your own risk. It is optional: without it, Luca plays radio.
 
-Radio works by itself. For songs by name, install the optional part, and the two programs it needs:
+Radio works by itself. For songs by name, install the optional part. It needs ffmpeg, and with Deno it has a second way to get a song when the first fails. The image for Render has the part and ffmpeg already.
 
 ```sh
-brew install ffmpeg deno
+brew install ffmpeg deno   # deno is optional
 uv sync --group songs
 ```
 
