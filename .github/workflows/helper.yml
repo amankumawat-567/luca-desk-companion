@@ -1,0 +1,28 @@
+name: Helper
+on:
+  push:
+    paths: ["helper/**", ".github/workflows/helper.yml"]
+  pull_request:
+    paths: ["helper/**", ".github/workflows/helper.yml"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: helper
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: sudo apt-get install -y libportaudio2
+      - run: uv sync --locked
+      - run: uv run ruff check . && uv run ruff format --check .
+      - run: uv run mypy app tests
+      - run: tests/postgres.sh start
+      - run: uv run pytest
+        env:
+          TEST_SUPABASE: http://127.0.0.1:8124

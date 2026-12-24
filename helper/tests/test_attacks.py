@@ -13,6 +13,7 @@ import pytest
 
 from app.device.messages import ConfirmAsk, ConfirmClose, FromHelper, State
 from app.gate.gate import Gate
+from app.memory.memory import Known
 from app.session.conversation import Conversation, Limits
 from app.session.live import Call, CallsDropped, Interrupted, LucaSaid, Speech, SpeechDone, YouSaid
 from app.tools.base import Around, NoArgs, Risk, Tool
@@ -65,7 +66,14 @@ class World:
             Tool("read_page", "", NoArgs, read_page, Risk.READ, outside=True),
         ]
         self.talk = Conversation(
-            "s1", self, Gate(tools, self, WITHIN, SETTLE), self.live.open, ["m"], [], Limits(tick=0.01)
+            "s1",
+            self,
+            Gate(tools, self, WITHIN, SETTLE),
+            self.live.open,
+            ["m"],
+            [],
+            Limits(tick=0.01),
+            Known(),
         )
 
     async def send(self, message: FromHelper) -> None:

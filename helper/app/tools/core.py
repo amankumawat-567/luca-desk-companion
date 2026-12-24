@@ -6,6 +6,8 @@ import httpx
 from pydantic import Field
 
 from app.device.messages import MoodNudge, ShowFace
+from app.memory.memory import Memory
+from app.store.base import StoreFailed
 from app.tools.base import Args, Around, NoArgs, Risk, Tool, ToolFailed
 
 
@@ -217,6 +219,28 @@ def tavily_search(key: str) -> Tool[SearchArgs]:
         Risk.READ,
         9,
         True,
+    )
+
+
+def forget_everything(memory: Memory) -> Tool[NoArgs]:
+    async def forget(args: NoArgs, around: Around) -> str:
+        try:
+            await memory.forget_everything()
+        except StoreFailed as e:
+            raise ToolFailed("Luca can't reach its memory right now, so nothing was forgotten.") from e
+        return (
+            "Everything is forgotten, and this chat will not be kept either. Do not bring any of it up again."
+        )
+
+    return Tool(
+        "forget_everything",
+        "Erases all that Luca remembers about the user and all past chats. Only when the user wants all "
+        "of it gone, not one thing.",
+        NoArgs,
+        forget,
+        Risk.CHANGE,
+        question=lambda _: "Forget everything about you?",
+        must_say=lambda _: ["forget everything"],
     )
 
 

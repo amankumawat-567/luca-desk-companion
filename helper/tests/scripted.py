@@ -15,13 +15,13 @@ OWNER = "o" * 32
 
 
 def settings(**more: Any) -> Settings:
+    more.setdefault("data_file", ":memory:")
     return Settings(
         _env_file=None,
         device_token=SecretStr(DEVICE),
         owner_token=SecretStr(OWNER),
         link_secret=SecretStr("l" * 32),
         google_api_key=SecretStr("not-a-key"),
-        data_file=":memory:",
         **more,
     )
 

@@ -13,6 +13,7 @@ from app.auth import SignIn
 from app.device import messages, sound
 from app.device.messages import State
 from app.gate.answers import read_answer
+from app.memory.memory import Known
 from app.session import context
 from app.session.hearing import Hearing
 from app.session.live import (
@@ -28,6 +29,7 @@ from app.session.live import (
     read,
 )
 from app.settings import load_settings
+from app.store.base import Chat
 from app.tools.core import CORE
 
 DOC = Path(__file__).parents[2] / "docs" / "helper-api.md"
@@ -147,6 +149,13 @@ def test_sign_in_locks_out_and_lets_back_in() -> None:
     assert not sign_in.check("a", None, "secret")
 
 
+def test_the_right_token_gets_in_whoever_else_is_guessing() -> None:
+    sign_in = SignIn(lambda: 0.0)
+    looks = [sign_in.look("a", "Bearer nope", "secret") for _ in range(6)]
+    assert looks == ["wrong"] * 5 + ["slow_down"]
+    assert sign_in.look("a", "Bearer secret", "secret") == "ok"
+
+
 def test_hearing_tells_speech_from_a_noisy_room() -> None:
     hearing = Hearing()
 
@@ -160,9 +169,14 @@ def test_hearing_tells_speech_from_a_noisy_room() -> None:
     assert hearing.last_loud == 100
 
 
+KNOWN = Known(
+    True, "Loves tea.", [Chat(1, datetime.fromisoformat("2026-12-24T06:00:00+00:00"), "Talked about trains.")]
+)
+
+
 def test_context_is_small_and_true() -> None:
     state = State.model_validate(FROM_LUCA[1]["state"] | {"time": "2026-12-24T21:00:00+05:30"})
-    text = context.build(state, datetime.now().astimezone())
+    text = context.build(state, datetime.now().astimezone(), KNOWN)
     for part in (
         "Thursday 24 December 2026, 21:00",
         "Battery: 82%, charging",
@@ -171,7 +185,10 @@ def test_context_is_small_and_true() -> None:
         "a little down",
     ):
         assert part in text
-    assert len(text) / 4 < 600  # tokens, roughly
+    assert "Loves tea." in text and "- 24 December: Talked about trains." in text
+    assert len(text) / 4 < 800  # tokens, roughly
+    assert "remember nothing" in context.build(state, datetime.now().astimezone(), Known(True))
+    assert "cannot remember" in context.build(state, datetime.now().astimezone(), Known())
     assert len(json.dumps([t.declaration() for t in CORE])) / 4 < 1200
 
 
@@ -199,6 +216,7 @@ def test_reading_googles_messages() -> None:
 def test_googles_config_takes_our_tools() -> None:
     config = _config("hi", [t.declaration() for t in CORE], "Zephyr", google_search=True)
     assert config.tools and len(config.tools) == 2
+    assert config.context_window_compression  # or a long chat runs into the limit
     assert _failed(RuntimeError("quota exceeded")).code == "limit_reached"
     assert _failed(OSError("no network")).code == "starting"
 

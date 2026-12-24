@@ -22,6 +22,7 @@ from app.device.messages import (
     VoiceStop,
 )
 from app.gate.gate import Gate, Outcome
+from app.memory.memory import Known
 from app.session import context
 from app.session.hearing import Hearing
 from app.session.live import (
@@ -73,6 +74,7 @@ class Conversation:
         models: list[str],
         tools: list[dict[str, Any]],
         limits: Limits,
+        known: Known,
     ) -> None:
         self.id = id
         self._luca = luca
@@ -81,6 +83,7 @@ class Conversation:
         self._models = models
         self._tools = tools
         self._limits = limits
+        self.known = known
 
         self._mic: asyncio.Queue[bytes] = asyncio.Queue()
         self._mic_bytes = 0
@@ -99,7 +102,12 @@ class Conversation:
         self._asked_at: float | None = None  # you spoke, and have had no answer yet
         self._thinking_shown = False
         self._said_goodbye = False
-        self.bytes_down = 0
+        self.began = datetime.now().astimezone()
+        self.you_said: list[
+            str
+        ] = []  # one for each time you spoke. Kept in memory, until the chat is summed up
+        self._you_go_on = False
+        self.bytes_sent = 0  # sound, to Luca and to the model: both count as traffic
 
     # From Luca
 
@@ -122,6 +130,9 @@ class Conversation:
 
     def confirm(self, confirm: str, yes: bool) -> None:
         self._gate.tapped(confirm, yes)
+
+    def luca_time(self) -> datetime:
+        return self._luca.state.time or datetime.now().astimezone()
 
     def end(self) -> None:
         if not self._over.done():
@@ -149,7 +160,7 @@ class Conversation:
             await self._luca.send(SessionClose(session=self.id, reason=reason))
 
     async def _reach_model(self, open_things: AsyncExitStack) -> Live:
-        prompt = context.build(self._luca.state, datetime.now().astimezone())
+        prompt = context.build(self._luca.state, datetime.now().astimezone(), self.known)
         failed = LiveFailed("starting", "no model")
         for i, model in enumerate(self._models):
             try:
@@ -197,6 +208,7 @@ class Conversation:
             pcm = await self._mic.get()
             self._mic_bytes -= len(pcm)
             await live.hear(pcm)
+            self.bytes_sent += len(pcm) * 4 // 3  # it travels as base64
 
     async def _listen(self, live: Live) -> None:
         async for event in live.events():
@@ -205,10 +217,16 @@ class Conversation:
                 case Speech(pcm):
                     await self._speak(pcm, now)
                 case LucaSaid(text):
+                    self._you_go_on = False
                     if not self._muted:
                         self._gate.luca_said(text)
                 case YouSaid(text):
                     self._last_active = now
+                    if self._you_go_on:
+                        self.you_said[-1] += text
+                    else:
+                        self.you_said.append(text)
+                    self._you_go_on = True
                     if self._asked_at is None:
                         self._asked_at = now
                     if now >= self._speaking_until:
@@ -257,7 +275,7 @@ class Conversation:
         for start in range(0, len(pcm), sound.DOWN_FRAME):
             frame = sound.pack(sound.VOICE, self._turn, pcm[start : start + sound.DOWN_FRAME])
             await self._luca.send_sound(frame)
-            self.bytes_down += len(frame)
+            self.bytes_sent += len(frame)
         self._speaking_until = max(now, self._speaking_until) + sound.seconds(len(pcm), sound.DOWN_HZ)
 
     async def _stop_voice(self) -> None:

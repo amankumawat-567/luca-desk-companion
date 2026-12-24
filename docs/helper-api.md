@@ -1,6 +1,6 @@
 # Helper API
 
-**Partly built.** The socket, the health checks and `/v1/status` work, and Luca uses them; the rest is planned. So are the messages `event`, `music.*`, `job` and `chime`. What Luca's helper offers: one socket for Luca, and a small HTTP API for its owner. How it fits together is in [ARCHITECTURE.md](../ARCHITECTURE.md).
+**Partly built.** The socket, the health checks, `/v1/status`, and settings and memory work; the rest is planned. So are the messages `event`, `music.*`, `job` and `chime`. What Luca's helper offers: one socket for Luca, and a small HTTP API for its owner. How it fits together is in [ARCHITECTURE.md](../ARCHITECTURE.md).
 
 - Base address: `https://<your-helper>.onrender.com`
 - Everything is under `/v1`, except the health checks.
@@ -14,7 +14,7 @@
 | You | `Authorization: Bearer <OWNER_TOKEN>` | Every other `/v1` endpoint |
 | Luca's audio player | A signed link | One song, for one hour |
 
-A token never goes in an address. Five wrong tokens in a minute from one address are answered with `429` for a minute.
+A token never goes in an address. Five wrong tokens in a minute from one address are answered with `429` for a minute. The right token always gets in.
 
 ## Endpoints
 
@@ -39,10 +39,10 @@ Both are open to anyone and say nothing more.
 | Method and path | Does |
 | --- | --- |
 | `GET /v1/settings` | All settings |
-| `PATCH /v1/settings` | Changes the ones sent: models and backups, voice, languages, quiet hours, music limit |
+| `PATCH /v1/settings` | Changes the ones sent, from the next chat: `voice`, `voice_model`, `voice_model_backup`, `job_model`, `job_model_backup`, `memory` (on or off). `null` goes back to the first value. More will come with music and jobs |
 | `GET /v1/memory` | The note about you, and recent chat summaries |
-| `PUT /v1/memory/about-you` | Replaces the note, at most 200 words |
-| `DELETE /v1/memory` | Forgets everything. Needs `?confirm=yes` |
+| `PUT /v1/memory/about-you` | Replaces the note: `{"text": "..."}`, at most 500 words. Answers with what was kept |
+| `DELETE /v1/memory` | Forgets everything, the chat going on now too. Needs `?confirm=yes` |
 | `DELETE /v1/memory/chats/{chat_id}` | Forgets one chat |
 
 ### Apps, tools and skills
@@ -218,22 +218,22 @@ Close codes: `4001` no hello, `4003` bad token, `4008` replaced by a newer conne
 
 ## Tables
 
-Supabase (Postgres). Every table has `id` and `created_at` unless shown otherwise. Row-level security is on, with no public access.
+Supabase (Postgres). The first five exist, made by [helper/supabase.sql](../helper/supabase.sql); the rest are planned. Every table has `id` and `created_at` unless shown otherwise. Row-level security is on, with no public access.
 
 | Table | Columns |
 | --- | --- |
 | `settings` | `key` (primary), `value` json, `updated_at` |
 | `about_you` | One row: `text`, `updated_at` |
 | `chats` | `started_at`, `ended_at`, `summary`, `delete_after` |
+| `tool_misses` | `request` |
+| `usage` | `month`, `kind` (`song_bytes`, `voice_bytes`, `sessions`), `amount`; one row per month and kind |
 | `jobs` | `chat_id`, `name`, `request`, `status`, `notes`, `result`, `finished_at` |
 | `job_steps` | `job_id`, `position`, `title`, `tool_name`, `args` json, `needs` int[], `risk`, `status`, `tries`, `result`, `started_at`, `finished_at` |
 | `apps` | `name`, `url`, `map_line`, `key_setting`, `on`, `last_ok_at` |
 | `tools` | `name` (unique), `app_id`, `description`, `phrases` text[], `inputs` json, `risk`, `on`, `search` tsvector |
 | `skills` | `name` (unique), `description`, `text`, `tool_names` text[] |
-| `tool_misses` | `request` |
 | `playlists` | `name`, `imported_from`, `updated_at` |
 | `playlist_tracks` | `playlist_id`, `position`, `track_id`, `title`, `artist`, `seconds` |
-| `usage` | `month`, `kind` (`song_bytes`, `voice_bytes`, `sessions`), `amount`; one row per month and kind |
 
 - `jobs.status`: `planning`, `running`, `waiting_for_you`, `done`, `failed`, `cancelled`.
 - `job_steps.status`: `waiting`, `running`, `done`, `failed`, `skipped`.

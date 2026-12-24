@@ -1,9 +1,15 @@
-"""Signing in: one token for Luca, one for its owner."""
+"""Signing in: one token for Luca, one for its owner.
+
+The right token always gets in, even while wrong ones from the same address are being
+turned away. Otherwise anyone who shares that address could lock Luca out. It gives a guesser
+nothing: a token has at least 32 random characters.
+"""
 
 import hmac
 import time
 from collections import defaultdict, deque
 from collections.abc import Callable
+from typing import Literal
 
 WRONG_ALLOWED = 5
 WINDOW_S = 60.0
@@ -15,6 +21,12 @@ class SignIn:
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock
         self._wrong: defaultdict[str, deque[float]] = defaultdict(deque)
+
+    def look(self, address: str, header: str | None, token: str) -> Literal["ok", "wrong", "slow_down"]:
+        locked_out = self.locked_out(address)
+        if self.check(address, header, token):
+            return "ok"
+        return "slow_down" if locked_out else "wrong"
 
     def locked_out(self, address: str) -> bool:
         wrong = self._wrong.get(address)

@@ -2,7 +2,7 @@
 
 The program that lets Luca talk. It passes your voice to Google's `gemini-4-live`, runs tools, and asks you before doing anything that matters. How it fits together is in [ARCHITECTURE.md](../ARCHITECTURE.md); every message is in [docs/helper-api.md](../docs/helper-api.md).
 
-It runs on your own computer for now, on the same Wi-Fi as Luca. A pretend Luca lets you try it without the device.
+It runs on your own computer, on the same Wi-Fi as Luca, or on Render, where it is there for Luca all the time. A pretend Luca lets you try it without the device.
 
 ## Try it without Luca
 
@@ -41,12 +41,46 @@ No sound leaves Luca until it has heard its name. Between Luca and a helper on y
 
 On Google's free tier, what you say may be used to improve its products. The helper saves no sound and logs no words.
 
+## Memory
+
+With a `GROQ_API_KEY`, Luca remembers. After each chat, your words from it (not Luca's) go to Groq once, to update a note about you of at most 500 words and to sum up the chat in a line or two. Chats are kept 30 days. Passwords, long numbers and anything about health are taken out in code before saving.
+
+- "What do you remember about me?" and "Forget that I like tea" work by just saying so. The second takes effect once the chat has ended.
+- "Forget everything" asks for a yes first.
+- `PATCH /v1/settings` with `{"memory": false}` turns it off. See [docs/helper-api.md](../docs/helper-api.md#settings-and-memory).
+
+It is kept in `data/luca.db` on your computer, or in Supabase:
+
+1. Make a free project at [supabase.com](https://supabase.com), in the region nearest to you.
+2. Open its SQL editor, paste all of [supabase.sql](supabase.sql) and press Run.
+3. Put the project's URL and its secret key in `.env`, as `SUPABASE_URL` and `SUPABASE_SECRET_KEY`.
+
+## Run it on Render
+
+The free plan is enough. Keep no payment card on the account: then Render stops at the free limit instead of charging.
+
+1. Set up Supabase as above. Render keeps no files, so without it Luca forgets at every restart.
+2. In Render, choose New, then Blueprint, and this repository. It reads [render.yaml](../render.yaml) and asks for each value in your `.env`.
+3. When it is live, open `https://<its address>/health`. It should say `{"ok":true}`, and `/health/db` too.
+4. The free plan sleeps after 15 minutes without a visit. Have a free monitor such as [cron-job.org](https://cron-job.org) open `/health` every 5 minutes.
+5. On Luca, change the helper's address to `<its address>`, without `https://`, as under "Connect Luca".
+
+It starts again with each push to the branch it follows, after the tests pass. That ends any conversation.
+
 ## Before you send a change
 
 ```bash
 uv run pytest
 uv run ruff check . && uv run ruff format --check .
 uv run mypy app tests
+```
+
+To run the storage tests on a real Postgres too, with Docker:
+
+```bash
+tests/postgres.sh start
+TEST_SUPABASE=http://127.0.0.1:8124 uv run pytest tests/test_store.py
+tests/postgres.sh stop
 ```
 
 The tests need no network and no keys. `tests/test_attacks.py` tries to get something done without your yes; add to it whenever you touch `app/gate`.

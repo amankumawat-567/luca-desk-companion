@@ -28,8 +28,7 @@ from app.device.messages import (
     read_from_luca,
 )
 from app.session.conversation import Conversation
-from app.store.sqlite import SqliteStore
-from app.tools.base import ToolFailed
+from app.tools.base import Misses, ToolFailed
 
 log = logging.getLogger("luca.device")
 
@@ -37,17 +36,24 @@ TOOL_WITHIN_S = 1.0
 MOST_TEXT = 16_000
 
 NewConversation = Callable[[str, "LucaLink"], Conversation]
+Ended = Callable[[Conversation], None]
 
 
 class LucaLink:
     def __init__(
-        self, socket: WebSocket, state: State, store: SqliteStore, new_conversation: NewConversation
+        self,
+        socket: WebSocket,
+        state: State,
+        misses: Misses,
+        new_conversation: NewConversation,
+        ended: Ended,
     ) -> None:
         self._socket = socket
         self._state = state
         self._state_at = time.monotonic()
-        self._store = store
+        self.misses = misses
         self._new_conversation = new_conversation
+        self._ended = ended
         self._waiting: dict[str, asyncio.Future[ToolResult]] = {}
         self._talking: Conversation | None = None
         self._talk_task: asyncio.Task[None] | None = None
@@ -61,10 +67,6 @@ class LucaLink:
             for t in self._state.timers
         ]
         return self._state.model_copy(update={"timers": timers})
-
-    @property
-    def misses(self) -> SqliteStore:
-        return self._store
 
     # To Luca. Once it is gone, sending does nothing: the reader notices and cleans up.
 
@@ -155,8 +157,7 @@ class LucaLink:
         finally:
             if self._talking is conversation:
                 self._talking = None
-            await self._store.add_usage("sessions", 1)
-            await self._store.add_usage("voice_bytes", conversation.bytes_down)
+            self._ended(conversation)
 
     async def _stop_talking(self) -> None:
         if self._talking and self._talk_task:

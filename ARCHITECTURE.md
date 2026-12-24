@@ -2,7 +2,7 @@
 
 How Luca is put together: the device you can hold, and the helper that will let it talk.
 
-**Read this first:** the device is built, and it talks through the part of the helper that holds a conversation, which runs on a computer on your own network. Music, memory and connected apps are still to come. Each part below is marked **Built** or **Planned**. What Luca should do, and why, is in the product requirements; the helper's endpoints are in [docs/helper-api.md](docs/helper-api.md).
+**Read this first:** the device is built, and it talks through the part of the helper that holds a conversation, which runs on a computer on your own network or on Render, and it remembers between chats. Music and connected apps are still to come. Each part below is marked **Built** or **Planned**. What Luca should do, and why, is in the product requirements; the helper's endpoints are in [docs/helper-api.md](docs/helper-api.md).
 
 ## 1. Project structure
 
@@ -37,8 +37,8 @@ luca-desk-companion/
     │   ├── gate/            Allow, ask or block; checks your "yes"
     │   ├── tools/           Core tools, catalogue, search, MCP clients
     │   ├── jobs/            Planned. The job board and the second brain
-    │   ├── memory/          Planned. About you, chat summaries
-    │   └── store/           SQLite for local work; Supabase tables planned
+    │   ├── memory/          About you, chat summaries, what is never kept
+    │   └── store/           SQLite for local work, Supabase otherwise
     ├── microytmusic/        Planned. Search, playlists, queue and audio. Knows nothing of Luca
     └── tests/
 ```
@@ -306,9 +306,9 @@ Rules:
 
 yt-dlp is the part expected to break. The service installs the newest version each time it starts. Playing YouTube this way is against its terms: keep it for personal use.
 
-#### Memory (`app/memory`): Planned
+#### Memory (`app/memory`): Built
 
-A note about you of at most 200 words, and 2 to 3 lines per chat, kept 30 days. After a chat, a Groq model suggests changes to the note; code checks them for things that must not be kept (passwords, card numbers, health) before saving.
+A note about you of at most 500 words, and 2 to 3 lines per chat, kept 30 days. After a chat, a Groq model suggests lines to add to the note and to take out, and which earlier chats to drop if you asked to forget something; code checks them for things that must not be kept (passwords, card numbers, health) before saving. It is given only your words, never Luca's, which may come from a web page. "Forget everything" needs a yes, and covers the chat it is said in.
 
 ## 4. Data stores
 
@@ -338,10 +338,10 @@ No Redis: one user on one service has nothing to share between processes.
 
 ## 6. Deployment and infrastructure
 
-- **Helper:** one Docker service on Render's free plan, in Singapore. Image: Python 3.12, ffmpeg and Deno (yt-dlp needs a JavaScript engine).
+- **Helper:** one Docker service on Render's free plan, in Singapore. Image: Python 3.12; ffmpeg and Deno (yt-dlp needs a JavaScript engine) come with music. With a tenth of a processor, answers were as quick as without a limit.
 - **Staying awake:** an outside monitor calls `/health` every 5 min, because the free plan sleeps after 15. One service uses at most 744 of the 750 free hours.
-- **Keeping Supabase awake:** the same monitor calls `/health/db` once a day.
-- **Deploying:** push to `main`. Tests run first in GitHub Actions. Deploying ends any conversation, so avoid it mid-chat.
+- **Keeping Supabase awake:** the helper deletes old chats once a day, which counts as use.
+- **Deploying:** push to the branch Render follows. Tests run first in GitHub Actions. Deploying ends any conversation, so avoid it mid-chat.
 - **Logs:** one line per event with session, job and tool names. Never sound, transcripts, tokens or message text.
 - **Firmware:** built and flashed by hand over USB.
 
@@ -350,7 +350,8 @@ No Redis: one user on one service has nothing to share between processes.
 | Render time | 750 hours a month | One service only |
 | Render traffic | 5 GB a month; $0.15 per GB after that if a card is linked, otherwise the service stops | Counts all it sends, voice and songs; stops songs at 4 GB. Keep no card on the account |
 | Render size | 512 MB of memory, 0.1 processor | One song at a time, never converted |
-| gemini-4-live | 65,000 tokens a minute | Small context; shows the sleepy face at the limit |
+| gemini-4-live | 65,000 tokens a minute | Small context, and drops the oldest turns of a long chat: about 11,000 tokens a turn at most. Shows the sleepy face at the limit |
+| Groq | Depends on the account | One call a chat |
 | Supabase | 500 MB; pauses after a week | One small read a day |
 
 Limits were checked on 24 December 2026 and can change.

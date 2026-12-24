@@ -15,11 +15,13 @@ import uvicorn
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from app.main import create_app
+from app.memory.memory import Brain
 from app.session.conversation import Limits
 from app.session.live import Call, LiveFailed, LucaSaid, Speech, YouSaid
 from app.tools.core import CORE
 from tests.fake_luca import FakeLuca, fake_luca
 from tests.scripted import DEVICE, OWNER, ScriptedLive, settings, until
+from tests.test_memory import ScriptedBrain
 
 LOUD = b"\x00\x20" * 640
 QUIET = bytes(1280)
@@ -44,9 +46,13 @@ Start = Callable[..., AbstractAsyncContextManager[Helper]]
 @pytest.fixture
 def start() -> Start:
     @asynccontextmanager
-    async def run(limits: Limits | None = None, **more: Any) -> AsyncIterator[Helper]:
+    async def run(
+        limits: Limits | None = None, brain: Brain | None = None, **more: Any
+    ) -> AsyncIterator[Helper]:
         live = ScriptedLive()
-        app = create_app(settings(**more), live.open, limits=limits or Limits(tick=0.01), hello_within=0.3)
+        app = create_app(
+            settings(**more), live.open, limits=limits or Limits(tick=0.01), hello_within=0.3, brain=brain
+        )
         with sockets.socket() as listening:
             listening.bind(("127.0.0.1", 0))
             server = uvicorn.Server(uvicorn.Config(app, log_level="error"))
@@ -78,7 +84,7 @@ async def test_a_timer_by_voice(start: Start) -> None:
         await luca.speak(LOUD)  # before anyone is ready: kept, not lost
         await until(lambda: "session.ready" in types(luca))
         await until(lambda: helper.live.heard == LOUD)
-        assert {t["name"] for t in helper.live.tools} == {t.name for t in CORE}
+        assert {t["name"] for t in helper.live.tools} == {t.name for t in CORE} | {"forget_everything"}
 
         helper.live.do(YouSaid("25 minute timer"), Call("g1", "timer", {"action": "start", "seconds": 1500}))
         await until(lambda: helper.live.answers)
@@ -219,6 +225,98 @@ async def test_misses_and_use_are_kept(start: Start, tmp_path: Path) -> None:
         assert status["usage"] == {"sessions": 1, "voice_bytes": 1924}
 
 
+# Memory
+
+
+def owner(helper: Helper) -> httpx.AsyncClient:
+    return httpx.AsyncClient(base_url=helper.url, headers={"Authorization": f"Bearer {OWNER}"})
+
+
+async def test_remembers_in_the_next_chat_and_forgets_after_a_yes(start: Start) -> None:
+    brain = ScriptedBrain(add=["The user loves tea."], summary="Talked about tea.")
+    async with start(brain=brain) as helper, helper.luca() as luca, owner(helper) as web:
+        await talk(luca)
+        assert "remember nothing" in helper.live.context
+        helper.live.do(YouSaid("I love"), YouSaid(" tea"))
+        helper.live.say("Nice, me too!")  # not among the words that are learned from
+        helper.live.do(YouSaid("Bye bye"))
+        await until(lambda: "voice.end" in types(luca))
+        await asyncio.sleep(0.05)
+        await luca.goodbye()
+        await until(lambda: brain.asked)
+        assert brain.asked[0].endswith("The user said:\n- I love tea\n- Bye bye")
+        while not (kept := (await web.get("/v1/memory")).json())["chats"]:
+            await asyncio.sleep(0.01)
+        assert (kept["about_you"], kept["chats"][0]["summary"]) == (
+            "The user loves tea.",
+            "Talked about tea.",
+        )
+
+        luca.got.clear()
+        await talk(luca)
+        assert "The user loves tea." in helper.live.context
+        helper.live.do(Call("g1", "forget_everything", {}))
+        await until(lambda: "confirm.ask" in types(luca))
+        assert (await web.get("/v1/memory")).json()["about_you"]  # not before the yes
+        helper.live.say("Forget everything about you?")
+        await asyncio.sleep(0.05)
+        helper.live.do(YouSaid("Yes, please"))
+        await until(lambda: helper.live.notes)
+        assert helper.live.notes[0].startswith("Done: Everything is forgotten")
+        assert (await web.get("/v1/memory")).json() == {"about_you": "", "chats": []}
+        await luca.goodbye()
+        await asyncio.sleep(0.05)
+        assert len(brain.asked) == 1  # and the chat that asked for it is not kept
+
+
+async def test_the_owner_sees_and_changes_the_memory(start: Start) -> None:
+    async with start(brain=ScriptedBrain()) as helper, owner(helper) as web:
+        reply = await web.put("/v1/memory/about-you", json={"text": "Loves tea.\nPassword: blue."})
+        assert reply.json() == {"text": "Loves tea."}
+        for wrong in (
+            await web.put("/v1/memory/about-you", json={"text": "tea " * 501}),
+            await web.put("/v1/memory/about-you", json={}),
+            await web.delete("/v1/memory"),
+        ):
+            assert (wrong.status_code, wrong.json()["error"]["code"]) == (400, "bad_request")
+        assert (await web.delete("/v1/memory/chats/7")).status_code == 404
+        assert (await web.delete("/v1/memory?confirm=yes")).json() == {"ok": True}
+        assert (await web.get("/v1/memory")).json() == {"about_you": "", "chats": []}
+        for path in ("/v1/memory", "/v1/settings"):
+            nobody = {"Authorization": ""}
+            assert (await web.get(path, headers=nobody)).status_code == 401
+
+
+async def test_settings_change_at_once_and_are_kept(start: Start, tmp_path: Path) -> None:
+    file = tmp_path / "luca.db"
+    async with start(data_file=file) as helper, owner(helper) as web:
+        first = (await web.get("/v1/settings")).json()
+        changed = await web.patch("/v1/settings", json={"voice_model": "other-model", "memory": False})
+        assert changed.json() == first | {"voice_model": "other-model", "memory": False}
+        for wrong in ({"voice": 3}, {"voice": "../x"}, {"google_api_key": "x"}, {"memory": "no"}):
+            assert (await web.patch("/v1/settings", json=wrong)).status_code == 400
+        async with helper.luca() as luca:
+            await talk(luca)
+            assert helper.live.models == ["other-model"]
+    async with start(data_file=file) as helper, owner(helper) as web:
+        assert (await web.get("/v1/settings")).json()["voice_model"] == "other-model"
+        await web.patch("/v1/settings", json={"voice_model": None, "memory": None})
+        assert (await web.get("/v1/settings")).json() == first
+
+
+async def test_talks_on_without_its_store(start: Start) -> None:
+    away = {"supabase_url": "http://127.0.0.1:9", "supabase_secret_key": "x"}
+    async with start(brain=ScriptedBrain(), **away) as helper, helper.luca() as luca, owner(helper) as web:
+        await talk(luca)
+        assert "cannot remember" in helper.live.context
+        helper.live.do(YouSaid("I really love tea"))
+        helper.live.say("Me too!")
+        await until(lambda: "voice.end" in types(luca))
+        assert (await web.get("/health")).status_code == 200
+        assert (await web.get("/health/db")).status_code == 503
+        assert (await web.get("/v1/memory")).status_code == 503
+
+
 # Signing in and connecting
 
 
@@ -231,10 +329,14 @@ async def test_health_is_open_and_the_rest_is_not(start: Start) -> None:
             assert (reply.status_code, reply.json()["error"]["code"]) == (401, "bad_token")
         await web.get("/v1/status")
         await web.get("/v1/status")
-        assert (await web.get("/v1/status", headers={"Authorization": f"Bearer {OWNER}"})).status_code == 429
+        assert (await web.get("/v1/status")).status_code == 429
         with pytest.raises(InvalidStatus):
-            async with helper.luca():
+            async with helper.luca("wrong"):
                 pass
+        # Whoever has the right token is let in all the same.
+        assert (await web.get("/v1/status", headers={"Authorization": f"Bearer {OWNER}"})).status_code == 200
+        async with helper.luca():
+            pass
 
 
 async def closed_with(luca: FakeLuca) -> int:

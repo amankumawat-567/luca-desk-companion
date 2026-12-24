@@ -78,11 +78,18 @@ class Live(Protocol):
 # A pause this long ends your turn. With Google's own choice, answers took about 0.3 s longer.
 END_OF_SPEECH_MS = 500
 
+# All of a chat is read again at each turn, and an exchange adds about 650 tokens. Google's free plan
+# allows 65,000 a minute, which a long quick chat would pass. So once it has grown to the first of these,
+# its oldest turns are dropped, down to the second. What Luca is told at the start is not counted (about
+# 4,500) and always stays. Measured: a turn reads 10,000 at most, and mostly less.
+CHAT_TOKENS_MOST = 5_000
+CHAT_TOKENS_KEPT = 3_000
+
 OpenLive = Callable[[str, str, list[dict[str, Any]]], AbstractAsyncContextManager[Live]]
 """Takes the model's name, the context and the tools."""
 
 
-def google_live(settings: Settings) -> OpenLive:
+def google_live(settings: Settings, voice: Callable[[], str]) -> OpenLive:
     client = genai.Client(
         api_key=settings.google_api_key.get_secret_value(),
         http_options=types.HttpOptions(api_version="v1beta"),  # live conversations are not in v1
@@ -91,7 +98,7 @@ def google_live(settings: Settings) -> OpenLive:
 
     @asynccontextmanager
     async def open_live(model: str, context: str, tools: list[dict[str, Any]]) -> AsyncIterator[Live]:
-        config = _config(context, tools, settings.voice, google_search)
+        config = _config(context, tools, voice(), google_search)
         opening = client.aio.live.connect(model=model, config=config)
         try:
             session = await opening.__aenter__()
@@ -131,6 +138,10 @@ def _config(
         ),
         # With Google's own choice it said "setting your timer" one time in four, and set nothing.
         thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.MINIMAL),
+        context_window_compression=types.ContextWindowCompressionConfig(
+            trigger_tokens=CHAT_TOKENS_MOST,
+            sliding_window=types.SlidingWindow(target_tokens=CHAT_TOKENS_KEPT),
+        ),
         input_audio_transcription=types.AudioTranscriptionConfig(),
         output_audio_transcription=types.AudioTranscriptionConfig(),
     )

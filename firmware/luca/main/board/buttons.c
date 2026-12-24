@@ -3,6 +3,8 @@
 #include "board/pins.h"
 #include "driver/gpio.h"
 #include "driver/usb_serial_jtag.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "input/power_button.h"
 
 void buttons_init(void) {
@@ -17,7 +19,18 @@ void buttons_init(void) {
   gpio_config(&pwr);
 }
 
-bool board_on_computer(void) { return usb_serial_jtag_is_connected(); }
+// The chip calls the computer gone after a single late signal, which would
+// make Luca hang up and connect again. So it has to stay gone for a while.
+bool board_on_computer(void) {
+  static TickType_t seen;
+  static bool ever;
+  const TickType_t now = xTaskGetTickCount();
+  if (usb_serial_jtag_is_connected()) {
+    seen = now;
+    ever = true;
+  }
+  return ever && now - seen < pdMS_TO_TICKS(3000);
+}
 
 button_events_t buttons_poll(bool touched, uint32_t now_ms) {
   static power_button_t power;
