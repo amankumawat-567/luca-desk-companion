@@ -16,6 +16,7 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from app.main import create_app
 from app.memory.memory import Brain
+from app.music.radio import Radio, Station
 from app.session.conversation import Limits
 from app.session.live import Call, LiveFailed, LucaSaid, Speech, YouSaid
 from app.tools.core import CORE
@@ -47,11 +48,16 @@ Start = Callable[..., AbstractAsyncContextManager[Helper]]
 def start() -> Start:
     @asynccontextmanager
     async def run(
-        limits: Limits | None = None, brain: Brain | None = None, **more: Any
+        limits: Limits | None = None, brain: Brain | None = None, radio: Radio | None = None, **more: Any
     ) -> AsyncIterator[Helper]:
         live = ScriptedLive()
         app = create_app(
-            settings(**more), live.open, limits=limits or Limits(tick=0.01), hello_within=0.3, brain=brain
+            settings(**more),
+            live.open,
+            limits=limits or Limits(tick=0.01),
+            hello_within=0.3,
+            brain=brain,
+            radio=radio,
         )
         with sockets.socket() as listening:
             listening.bind(("127.0.0.1", 0))
@@ -84,7 +90,10 @@ async def test_a_timer_by_voice(start: Start) -> None:
         await luca.speak(LOUD)  # before anyone is ready: kept, not lost
         await until(lambda: "session.ready" in types(luca))
         await until(lambda: helper.live.heard == LOUD)
-        assert {t["name"] for t in helper.live.tools} == {t.name for t in CORE} | {"forget_everything"}
+        assert {t["name"] for t in helper.live.tools} == {t.name for t in CORE} | {
+            "forget_everything",
+            "music",
+        }
 
         helper.live.do(YouSaid("25 minute timer"), Call("g1", "timer", {"action": "start", "seconds": 1500}))
         await until(lambda: helper.live.answers)
@@ -94,6 +103,24 @@ async def test_a_timer_by_voice(start: Start) -> None:
         await luca.goodbye()
         assert len(luca.voice) == 4800
         assert types(luca) == ["welcome", "session.ready", "tool.call", "voice.start", "voice.end"]
+
+
+class OneStation(Radio):
+    async def find(self, query: str, kind: Any) -> list[Station]:
+        return [Station("r1", f"{query} FM", "http://r1.example/live")]
+
+
+async def test_music_plays_and_the_chat_makes_room_for_it(start: Start) -> None:
+    limits = Limits(tick=0.01, after_last_words=0.05)  # without this it would listen for 8 more seconds
+    async with start(limits, radio=OneStation()) as helper, helper.luca() as luca:
+        await talk(luca)
+        helper.live.do(YouSaid("Play jazz"), Call("g1", "music", {"action": "play", "query": "Jazz"}))
+        await until(lambda: helper.live.answers)
+        assert "Jazz FM" in helper.live.answers[0][1]["output"]
+        assert luca.state.music and luca.state.music.playing
+        helper.live.say("Here's Jazz FM!")
+        await until(lambda: "session.close" in types(luca))
+        assert types(luca)[-4:] == ["music.play", "voice.start", "voice.end", "session.close"]
 
 
 async def test_thinking_face_after_a_second(start: Start) -> None:

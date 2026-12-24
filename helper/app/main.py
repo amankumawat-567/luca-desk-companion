@@ -17,9 +17,11 @@ from fastapi.responses import JSONResponse
 from app.auth import SignIn
 from app.choices import Choices
 from app.device.link import LucaLink
-from app.device.messages import PROTOCOL, BadMessage, Hello, Welcome, read_from_luca
+from app.device.messages import PROTOCOL, BadMessage, Hello, MusicEvent, Welcome, read_from_luca
 from app.gate.gate import Gate
 from app.memory.memory import Brain, Memory
+from app.music.dj import Dj
+from app.music.radio import Radio
 from app.owner import Owner, Refused, routes
 from app.second_brain import SecondBrain
 from app.session.conversation import Conversation, Limits
@@ -29,7 +31,7 @@ from app.store.base import Store, StoreFailed
 from app.store.sqlite import SqliteStore
 from app.store.supabase import SupabaseStore
 from app.tools.base import Tool
-from app.tools.core import CORE, PRETEND, forget_everything, tavily_search
+from app.tools.core import CORE, PRETEND, forget_everything, music, tavily_search
 
 log = logging.getLogger("luca")
 
@@ -47,8 +49,8 @@ def open_store(settings: Settings) -> Store:
     return SqliteStore(settings.data_file)
 
 
-def core_tools(settings: Settings, memory: Memory) -> list[Tool[Any]]:
-    tools = [*CORE, forget_everything(memory)]
+def core_tools(settings: Settings, memory: Memory, dj: Dj) -> list[Tool[Any]]:
+    tools = [*CORE, music(dj), forget_everything(memory)]
     if settings.web_search == "tavily" and settings.tavily_api_key:
         tools.append(tavily_search(settings.tavily_api_key.get_secret_value()))
     if settings.pretend_tools:
@@ -63,6 +65,7 @@ def create_app(
     limits: Limits | None = None,
     hello_within: float = HELLO_WITHIN_S,
     brain: Brain | None = None,
+    radio: Radio | None = None,
 ) -> FastAPI:
     store = open_store(settings)
     if brain is None and settings.groq_api_key:
@@ -72,8 +75,9 @@ def create_app(
         )
     memory = Memory(store, brain)
     owner = Owner(Choices.at_first(settings), store, memory)
+    dj = Dj(radio or Radio())
     open_live = open_live or google_live(settings, lambda: owner.choices.voice)
-    tools = core_tools(settings, memory) if tools is None else tools
+    tools = core_tools(settings, memory, dj) if tools is None else tools
     limits = limits or Limits()
     sign_in = SignIn()
     luca: LucaLink | None = None  # only one at a time
@@ -197,6 +201,11 @@ def create_app(
             await socket.close(TOO_OLD, "protocol too old")
             return
         link = LucaLink(socket, hello.state, store, new_conversation, ended)
+
+        async def on_music(event: MusicEvent) -> None:
+            await dj.heard(event, link.send)
+
+        link.on_music = on_music
         old, luca = luca, link
         if old:
             await old.close(REPLACED, "replaced by a newer connection")

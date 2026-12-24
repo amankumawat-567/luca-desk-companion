@@ -46,6 +46,8 @@ BACKLOG_S = 8  # sound kept while the model is being reached
 
 @dataclass(frozen=True)
 class Limits:
+    after_last_words: float = 0.4
+    last_words: float = 5  # for a chat that has done its work, if Luca says nothing more
     ready: float = 3.0  # Luca waits 5 s in all...
     ready_backup: float = 1.9  # ...so the backup model gets less
     quiet: float = 8
@@ -102,6 +104,8 @@ class Conversation:
         self._asked_at: float | None = None  # you spoke, and have had no answer yet
         self._thinking_shown = False
         self._said_goodbye = False
+        self._ends_at: float | None = None  # its work is done
+        self._answered_since_done = False
         self.began = datetime.now().astimezone()
         self.you_said: list[
             str
@@ -133,6 +137,10 @@ class Conversation:
 
     def luca_time(self) -> datetime:
         return self._luca.state.time or datetime.now().astimezone()
+
+    def end_soon(self) -> None:
+        self._ends_at = time.monotonic() + self._limits.last_words
+        self._answered_since_done = False
 
     def end(self) -> None:
         if not self._over.done():
@@ -222,6 +230,7 @@ class Conversation:
                         self._gate.luca_said(text)
                 case YouSaid(text):
                     self._last_active = now
+                    self._ends_at = None
                     if self._you_go_on:
                         self.you_said[-1] += text
                     else:
@@ -239,6 +248,7 @@ class Conversation:
                 case SpeechDone():
                     if self._speaking:
                         self._speaking = False
+                        self._answered_since_done = not self._calls
                         await self._luca.send(VoiceEnd(session=self.id, turn=self._turn))
                     if not self._muted:
                         self._gate.luca_finished()
@@ -336,6 +346,11 @@ class Conversation:
             elif age > limits.goodbye and not self._said_goodbye:
                 self._said_goodbye = True
                 await live.note("Time is up for this chat. Say goodbye in a few words.")
+
+            if self._ends_at is not None and not self._calls and not self._speaking:
+                said = self._answered_since_done and now > self._speaking_until + limits.after_last_words
+                if said or now > self._ends_at:
+                    self._finish("quiet")
 
             if self._speaking or self._calls:
                 self._last_active = now

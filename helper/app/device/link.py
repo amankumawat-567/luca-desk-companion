@@ -6,7 +6,7 @@ import json
 import logging
 import secrets
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from typing import Any
 
 from fastapi import WebSocket, WebSocketDisconnect
@@ -18,6 +18,7 @@ from app.device.messages import (
     FromHelper,
     FromLuca,
     Interrupt,
+    MusicEvent,
     Problem,
     SessionEnd,
     SessionStart,
@@ -37,6 +38,7 @@ MOST_TEXT = 16_000
 
 NewConversation = Callable[[str, "LucaLink"], Conversation]
 Ended = Callable[[Conversation], None]
+OnMusic = Callable[[MusicEvent], Coroutine[Any, Any, None]]
 
 
 class LucaLink:
@@ -56,6 +58,7 @@ class LucaLink:
         self._ended = ended
         self._waiting: dict[str, asyncio.Future[ToolResult]] = {}
         self._talking: Conversation | None = None
+        self.on_music: OnMusic | None = None
         self._talk_task: asyncio.Task[None] | None = None
 
     @property
@@ -94,6 +97,10 @@ class LucaLink:
         if not result.ok:
             raise ToolFailed(result.text or "Luca could not do that.")
         return result.text or "Done."
+
+    def end_soon(self) -> None:
+        if self._talking:
+            self._talking.end_soon()
 
     # From Luca
 
@@ -141,6 +148,8 @@ class LucaLink:
                 await talking.interrupt()
             case ConfirmAnswer(confirm=confirm, yes=yes) if talking:
                 talking.confirm(confirm, yes)
+            case MusicEvent() if self.on_music:
+                await self.on_music(message)
             case ToolResult(call=call) if (waiting := self._waiting.get(call)) and not waiting.done():
                 waiting.set_result(message)
 

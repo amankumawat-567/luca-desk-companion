@@ -450,6 +450,7 @@ void ui_create(lv_obj_t *screen) {
   create_dice(screen);
   ui_time_create(screen);
   ui_talk_create(screen);
+  ui_music_create(screen);
   for (int i = 0; i < SET_COUNT; i++) {
     s_page[i] = plain(screen, 0, 0, 296, 240);
     show(s_page[i], false);

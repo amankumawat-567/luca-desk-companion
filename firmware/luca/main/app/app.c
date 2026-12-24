@@ -164,6 +164,7 @@ void app_frame(bool touched, int x, int y, bool shaken, uint32_t now_ms) {
   timer_tick(now_ms);
   voice_tick(now_ms);
   talking_tick(now_ms);
+  playing_tick(now_ms);
 
   const view_t view = view_current();
   app.gesture.holds = view == VIEW_RINGING || view == VIEW_STOPWATCH;
@@ -182,7 +183,9 @@ void app_frame(bool touched, int x, int y, bool shaken, uint32_t now_ms) {
     alarms_touch(touched, g, now_ms);
   } else if (g == GESTURE_SWIPE_LEFT || g == GESTURE_SWIPE_RIGHT) {
     talking_stop("swipe", now_ms);
-    int page = (int)app.page + (g == GESTURE_SWIPE_LEFT ? 1 : -1);
+    const int step = g == GESTURE_SWIPE_LEFT ? 1 : -1;
+    int page = (int)app.page + step;
+    if (page == PAGE_MUSIC && playing() == PLAYING_NONE) page += step;
     if (page >= 0 && page < PAGE_COUNT) view_go_to((page_t)page, now_ms);
   } else if (view == VIEW_TIMER) {
     timer_gesture(g, now_ms);
@@ -190,6 +193,9 @@ void app_frame(bool touched, int x, int y, bool shaken, uint32_t now_ms) {
     dice_gesture(g, shaken, now_ms);
   } else if (view == VIEW_STOPWATCH) {
     stopwatch_gesture(g);
+  } else if (view == VIEW_MUSIC) {
+    if (g == GESTURE_TAP) playing_tap(now_ms);
+    if (shaken) react_to_shake(now_ms);
   } else if (view == VIEW_CLOCK && g == GESTURE_SWIPE_UP) {
     app.alarm_top = 0;
     alarms_open(ALARM_PAGE_LIST, now_ms);
@@ -200,6 +206,7 @@ void app_frame(bool touched, int x, int y, bool shaken, uint32_t now_ms) {
     if (g == GESTURE_PRESS_CANCEL) mood_player_press_cancel(&app.mood);
     if (g == GESTURE_TAP) {
       app.alarm.missed = false;  // seen
+      if (view == VIEW_FACE && playing() == PLAYING_ON) playing_pause(now_ms);
       react_to_pat(now_ms);
     }
     if (shaken) react_to_shake(now_ms);

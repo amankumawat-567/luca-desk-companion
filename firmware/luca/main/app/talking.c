@@ -35,6 +35,8 @@ typedef struct {
   mood_t mood;
   focus_timer_t timer;
   alarm_list_t alarms;
+  playing_t playing;
+  char title[64];
 } seen_t;  // what a state message is about, to spot a change
 
 static struct {
@@ -75,6 +77,8 @@ static void send(cJSON *m) {
   cJSON_Delete(m);
 }
 
+void talking_tell(cJSON *m) { send(m); }
+
 static cJSON *message(const char *type) {
   cJSON *m = cJSON_CreateObject();
   cJSON_AddStringToObject(m, "type", type);
@@ -90,7 +94,7 @@ static const char *mood_name(mood_t mood) {
 }
 
 static cJSON *state(mood_t mood, uint32_t now_ms) {
-  static const char *const PAGES[] = {[PAGE_DICE] = "dice", [PAGE_FACE] = "face", [PAGE_CLOCK] = "clock", [PAGE_TIMER] = "timer", [PAGE_STOPWATCH] = "stopwatch"};
+  static const char *const PAGES[] = {[PAGE_DICE] = "dice", [PAGE_FACE] = "face", [PAGE_MUSIC] = "music", [PAGE_CLOCK] = "clock", [PAGE_TIMER] = "timer", [PAGE_STOPWATCH] = "stopwatch"};
   static const char *const DAYS[] = {"sun", "mon", "tue", "wed", "thu", "fri", "sat"};
   cJSON *o = cJSON_CreateObject();
   char text[40];
@@ -107,6 +111,11 @@ static cJSON *state(mood_t mood, uint32_t now_ms) {
   cJSON_AddNumberToObject(o, "brightness", app.settings.brightness * 100 / BRIGHTNESS_MAX);
   cJSON_AddStringToObject(o, "theme", THEMES[app.settings.theme].name);
   cJSON_AddBoolToObject(o, "quiet", app.settings.quiet);
+  if (playing() != PLAYING_NONE) {
+    cJSON *music = cJSON_AddObjectToObject(o, "music");
+    cJSON_AddStringToObject(music, "title", playing_title());
+    cJSON_AddBoolToObject(music, "playing", playing() != PLAYING_PAUSED);
+  }
   cJSON *timers = cJSON_AddArrayToObject(o, "timers");
   if (app.timer.phase != TIMER_READY) {
     cJSON *t = cJSON_CreateObject();
@@ -145,6 +154,8 @@ static seen_t look(void) {
   v.mood = app.mood.playing;
   v.timer = app.timer;
   v.alarms = app.alarms;
+  v.playing = playing();
+  strncpy(v.title, playing_title(), sizeof(v.title) - 1);  // and zeros after it
   return v;
 }
 
@@ -328,6 +339,19 @@ static void problem(const cJSON *m, uint32_t now_ms) {
   }
 }
 
+// It may start or change at any time, also long after the chat.
+static void music(const cJSON *m, uint32_t now_ms) {
+  if (!strcmp(text_in(m, "type"), "music.play")) {
+    const cJSON *track = cJSON_GetObjectItemCaseSensitive(m, "track");
+    if (!playing_start(text_in(track, "track_id"), text_in(track, "title"), text_in(m, "url"), now_ms)) ESP_LOGW(TAG, "no use for that link");
+    return;
+  }
+  const char *action = text_in(m, "action");
+  if (!strcmp(action, "pause")) playing_pause(now_ms);
+  else if (!strcmp(action, "resume")) playing_resume(now_ms);
+  else if (!strcmp(action, "stop")) playing_stop(now_ms);
+}
+
 static void read_message(const char *text, uint32_t now_ms) {
   cJSON *m = cJSON_Parse(text);
   const char *type = text_in(m, "type");
@@ -336,6 +360,8 @@ static void read_message(const char *text, uint32_t now_ms) {
     ESP_LOGI(TAG, "connected");
   } else if (!strcmp(type, "error")) {
     problem(m, now_ms);
+  } else if (!strcmp(type, "music.play") || !strcmp(type, "music.control")) {
+    if (s.welcome) music(m, now_ms);
   } else if (!talking()) {
     // Late words from a chat that is over.
   } else if (!strcmp(type, "face")) {
@@ -405,11 +431,11 @@ bool selftest_on_battery;
 static void connect(uint32_t now_ms) {
   const wifi_time_state_t w = wifi_time_status().state;
   const bool able = app.settings.listen == LISTEN_TALK && link_state() != LINK_NOT_SET && w != WIFI_TIME_SETUP && app.set_page != SET_WIFI;
-  const bool want = able && (talking() || board_on_computer() || (s.used && now_ms - s.used_ms < LINGER_MS));
+  const bool want = able && (talking() || playing_needs_wifi() || board_on_computer() || (s.used && now_ms - s.used_ms < LINGER_MS));
   if (!want && s.used && now_ms - s.used_ms >= LINGER_MS) s.used = false;  // before the clock comes round again
   wifi_time_stay_on(want);
   link_want(want);
-  wifi_quick(talking());
+  wifi_quick(talking() || playing_needs_wifi());
   if (link_state() != LINK_OPEN || link_count() != s.link_count) s.welcome = false;
   if (link_state() == LINK_OPEN && link_count() != s.link_count) {
     s.link_count = link_count();
@@ -447,7 +473,7 @@ void talking_tick(uint32_t now_ms) {
   if (talking() && app.settings.listen != LISTEN_TALK) talking_stop("off", now_ms);
   if (talking() && (alarm_is_ringing() || app.alert)) talking_stop("alarm", now_ms);
   connect(now_ms);
-  speaker_music_quieter(talking());
+  speaker_music_hush(talking());  // or it would hear the singer, not you
 
   char *text;
   for (int i = 0; i < MESSAGES_AT_ONCE && (text = link_take()); i++) {

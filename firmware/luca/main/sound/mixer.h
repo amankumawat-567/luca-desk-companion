@@ -22,7 +22,7 @@ typedef struct {
   const int16_t *music;  // MIX_FRAMES left and right pairs
   float sound_gain;      // 0..1
   float gain;            // 0..1, voice and music
-  bool quieter;          // turn the music down, because somebody is talking
+  bool hush;             // no music at all: Luca is listening
 } mix_input_t;
 
 void mixer_init(mixer_t *m);

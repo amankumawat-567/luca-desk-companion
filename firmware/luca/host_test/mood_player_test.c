@@ -133,7 +133,7 @@ int main(void) {
   mood_player_music(&mp, true, t);
   t = run(&mp, t, 1000);
   CHECK(mp.shown_mood == MOOD_CURIOUS);
-  mood_player_beat(&mp, 400);
+  mood_player_beat(&mp, 400, 0);
   t = run(&mp, t, 1000);
   CHECK(mp.shown_mood == MOOD_VIBING);
   int bounces = 0;
@@ -173,7 +173,7 @@ int main(void) {
       else if (r == 7) mood_player_react(&mp, (mood_t)(MOOD_CURIOUS + rand() % 3), 1000 + rand() % 3000, t);
       else if (r == 8) mood_player_talk(&mp, rand() % 2 ? MOOD_IDLE : (mood_t)(MOOD_LISTENING + rand() % 3), t);
       else if (r == 9) mood_player_music(&mp, rand() % 2, t);
-      else if (r == 10) mood_player_beat(&mp, 300 + rand() % 700);
+      else if (r == 10) mood_player_beat(&mp, 300 + rand() % 700, rand() % 300);
       else if (r == 11) mood_player_goal(&mp, t);
       else if (r >= 12 && r < 30) mood_player_voice(&mp, rand() % 101 / 100.0f);
       else if (r == 3) {

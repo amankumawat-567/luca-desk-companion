@@ -1,11 +1,14 @@
-// Luca — plays one link: a song or a radio station. Decoding happens in tasks
-// of ESP Player's own; none of these calls wait for the network.
+// Luca — plays one link: a song or a radio station. A task of its own opens
+// and closes links, so none of these calls wait for the network.
 #pragma once
 
 #include <stdbool.h>
 #include <stdint.h>
 
-bool music_play(const char *url);  // http or https; AAC, MP3, HLS and others
+typedef enum { MUSIC_OFF, MUSIC_OPENING, MUSIC_PLAYING, MUSIC_FAILED, MUSIC_ENDED } music_state_t;
+
+bool music_play(const char *url);  // http or https; AAC, MP3, HLS and others. Replaces what was playing
 void music_stop(void);
-bool music_active(void);       // opening, playing or paused
-uint32_t music_started(void);  // links that got as far as playing, since start-up
+music_state_t music_state(void);  // of the last link
+bool music_active(void);          // a link may still be open, so the network has to stay
+uint32_t music_started(void);     // links that got as far as playing, since start-up

@@ -51,6 +51,7 @@ typedef struct {
   bool music;
   uint32_t music_t0_ms;
   float beat_ms, beats;  // one beat, and how many have gone by (0..2, repeating)
+  float beats_behind;    // still to catch up with the music
   uint32_t last_tick_ms;
 
   layer_t shown_layer;  // what `current` was drawn from, to spot a change
@@ -99,9 +100,10 @@ bool mood_player_is_reacting(const mood_player_t *mp, uint32_t now_ms);
 void mood_player_talk(mood_player_t *mp, mood_t face, uint32_t now_ms);
 void mood_player_voice(mood_player_t *mp, float loudness);
 
-// While a song plays Luca vibes. The beat may change at any time.
+// While a song plays Luca vibes. The beat may change at any time: how long it
+// is, and how long ago the last one was.
 void mood_player_music(mood_player_t *mp, bool on, uint32_t now_ms);
-void mood_player_beat(mood_player_t *mp, float beat_ms);
+void mood_player_beat(mood_player_t *mp, float beat_ms, float ago_ms);
 
 // Something good happened: a focus session was finished.
 void mood_player_goal(mood_player_t *mp, uint32_t now_ms);

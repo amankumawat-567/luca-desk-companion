@@ -32,6 +32,7 @@ run mood_scheduler_test face/mood_scheduler.c
 run mood_player_test face/mood_player.c face/mood_scheduler.c face/mood_model.c face/anim_timeline.c
 run sound_synth_test sound/sound_synth.c
 run resample_test sound/resample.c
+run beat_test sound/beat.c
 run mixer_test sound/mixer.c sound/resample.c
 run address_test link/address.c
 run conversation_test voice/conversation.c

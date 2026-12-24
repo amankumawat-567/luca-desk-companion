@@ -34,6 +34,9 @@ from app.device.messages import (
     FromLuca,
     Hello,
     Interrupt,
+    Music,
+    MusicEvent,
+    MusicPlay,
     Problem,
     SessionClose,
     SessionEnd,
@@ -114,6 +117,10 @@ class FakeLuca:
                 ok, text = self._run_tool(message.name, message.args)
                 await self.send(ToolResult(call=message.call, ok=ok, text=text))
                 await self.send(StateChanged(state=self.state))
+            if isinstance(message, MusicPlay):
+                self.state.music = Music(title=message.track.title, playing=True)
+                await self.send(MusicEvent(name="started", track_id=message.track.track_id, at=0))
+                await self.send(StateChanged(state=self.state))
             self.on_message(message)
 
     def _run_tool(self, name: str, args: dict[str, Any]) -> tuple[bool, str]:
@@ -144,6 +151,13 @@ class FakeLuca:
                 return True, "Deleted"
             case "stopwatch.start" | "stopwatch.pause" | "stopwatch.reset" | "stopwatch.check":
                 return True, "Stopwatch at 0:12"
+            case "music.pause" | "music.resume" | "music.stop":
+                if state.music is None:
+                    return False, "There is no music."
+                state.music.playing = name == "music.resume"
+                if name == "music.stop":
+                    state.music = None
+                return True, "Done"
             case "dice.roll":
                 return True, "Rolled 3 and 5, 8 in all"
             case "coin.flip":

@@ -49,9 +49,9 @@ int main(void) {
   in.music = music;
   check("music passes unchanged", abs(peak(&in, 60) - 10000) < 5);
   jump = 0;
-  in.quieter = true;
-  check("music makes way for talking", abs(peak(&in, 60) - 1500) < 5);
-  in.quieter = false;
+  in.hush = true;
+  check("no music while Luca listens", peak(&in, 60) == 0);
+  in.hush = false;
   check("and comes back", abs(peak(&in, 60) - 10000) < 5);
   check("without a click", jump < 20);
 

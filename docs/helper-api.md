@@ -1,6 +1,6 @@
 # Helper API
 
-**Partly built.** The socket, the health checks, `/v1/status`, and settings and memory work; the rest is planned. So are the messages `event`, `music.*`, `job` and `chime`. What Luca's helper offers: one socket for Luca, and a small HTTP API for its owner. How it fits together is in [ARCHITECTURE.md](../ARCHITECTURE.md).
+**Partly built.** The socket, the health checks, `/v1/status`, and settings and memory work; the rest is planned. So are the messages `event`, `job` and `chime`. `music.*` works for radio stations. What Luca's helper offers: one socket for Luca, and a small HTTP API for its owner. How it fits together is in [ARCHITECTURE.md](../ARCHITECTURE.md).
 
 - Base address: `https://<your-helper>.onrender.com`
 - Everything is under `/v1`, except the health checks.
@@ -143,7 +143,7 @@ Plain sound first, because it is simpler: about 1.9 MB a minute up and 2.9 MB a 
 | `type` | When | Carries |
 | --- | --- | --- |
 | `hello` | First, within 5 s | `protocol`, `firmware`, `sound` formats, `state` |
-| `state` | Something changed, at most once a second | `state`, holding `time` (left out while the clock is not set), `battery` (left out while Luca cannot measure it), `charging`, `page`, `mood`, `volume`, `brightness`, `theme`, `timers`, `alarms`, `quiet` |
+| `state` | Something changed, at most once a second | `state`, holding `time` (left out while the clock is not set), `battery` (left out while Luca cannot measure it), `charging`, `page`, `mood`, `volume`, `brightness`, `theme`, `timers`, `alarms`, `quiet`, `music` (`title`, `playing`; left out while there is none) |
 | `session.start` | It heard its name | `session`, `state` |
 | `session.end` | You swiped away, or Luca went to sleep | `session`, `reason` |
 | `interrupt` | You tapped while it spoke | `session`, `turn` |
@@ -167,8 +167,8 @@ Plain sound first, because it is simpler: about 1.9 MB a minute up and 2.9 MB a 
 | `confirm.close` | Takes the question away | `confirm` |
 | `job` | Shows the step dots | `job`, `name`, `done`, `of`, `status` |
 | `chime` | Soft chime and a face, then waits | `reason` |
-| `music.play` | Opens the link | `track`, `url`, `at` |
-| `music.control` | `pause`, `resume`, `stop` or `quieter` | `action` |
+| `music.play` | Opens the link, in a chat or not, in place of what was playing | `track`, `url`, `at` |
+| `music.control` | `pause`, `resume` or `stop` | `action` |
 | `mood.nudge` | Moves happiness, at most 10 either way | `by` |
 | `error` | Shows or says the message | `code`, `message`, `retry` |
 
@@ -184,6 +184,7 @@ Plain sound first, because it is simpler: about 1.9 MB a minute up and 2.9 MB a 
 | `alarm.off` | `alarm`: its number. One that rings once is deleted; one that repeats is switched off |
 | `stopwatch.start`, `stopwatch.pause`, `stopwatch.reset`, `stopwatch.check` | |
 | `dice.roll`, `coin.flip` | |
+| `music.pause`, `music.resume`, `music.stop` | Music starts with `music.play`, not a tool |
 | `theme.set`, `brightness.set`, `volume.set`, `quiet.set` | `value`: a name, 0 to 100, 0 to 100, true or false |
 | `undo` | Reverses the last change made by voice |
 

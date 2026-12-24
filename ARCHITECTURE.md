@@ -2,7 +2,7 @@
 
 How Luca is put together: the device you can hold, and the helper that will let it talk.
 
-**Read this first:** the device is built, and it talks through the part of the helper that holds a conversation, which runs on a computer on your own network or on Render, and it remembers between chats. Music and connected apps are still to come. Each part below is marked **Built** or **Planned**. What Luca should do, and why, is in the product requirements; the helper's endpoints are in [docs/helper-api.md](docs/helper-api.md).
+**Read this first:** the device is built, and it talks through the part of the helper that holds a conversation, which runs on a computer on your own network or on Render, and it remembers between chats. It plays radio stations; chosen songs and connected apps are still to come. Each part below is marked **Built** or **Planned**. What Luca should do, and why, is in the product requirements; the helper's endpoints are in [docs/helper-api.md](docs/helper-api.md).
 
 ## 1. Project structure
 
@@ -149,6 +149,8 @@ After a restart, steps that only read run again. A step that changes something, 
 
 ### Flow: playing music
 
+The radio half is built (`app/music`): the `music` tool looks up stations, tries up to ten of them at once and keeps those that really send sound, and Luca opens the best. If it fails, or drops out later, the next one takes over, up to three in a row. The song half is planned.
+
 ```mermaid
 flowchart TD
   A["play_music(query)"] --> B{A station, or a kind of music?}
@@ -168,7 +170,7 @@ flowchart TD
 
 ### 3.1 Frontend: Luca, the device
 
-**Built:** face, touch, sounds, themes, clock, alarms, focus timer, stopwatch, dice and coin, mood model, quiet mode, Wi-Fi setup, wake word, talking. **Planned:** music.
+**Built:** face, touch, sounds, themes, clock, alarms, focus timer, stopwatch, dice and coin, mood model, quiet mode, Wi-Fi setup, wake word, talking, radio. **Planned:** songs.
 
 **Technologies:** C, ESP-IDF 5.5, FreeRTOS, LVGL 9.4, TensorFlow Lite Micro. **Deployment:** flashed over USB. One 4 MB app partition of 16 MB flash; no over-the-air updates yet.
 
@@ -200,11 +202,13 @@ flowchart TD
 | `voice/talk.c` | Built. The sound of one conversation: keep, send, play, and drop old turns |
 | `app/talking.c` | Built. When to connect, which face to show, and what to do when it fails. How long to wait is in `voice/conversation.c`, tested on a computer |
 | `app/voice_tools.c` | Built. What the helper can ask of Luca, with every input checked, and `undo` |
-| `sound/music.c` | Built. Plays one audio link with Espressif's ESP Player |
+| `sound/music.c` | Built. Plays one audio link with Espressif's ESP Player. Opens and closes links in a task of its own, because a dead server can hold that up for seconds |
+| `sound/beat.c` | Built. Finds the beat from the low notes of the last 4 s, so Luca nods in time. Pure logic, tested on a computer |
+| `app/playing.c` | Built. The music page: opening, playing, paused, and telling the helper when a station fails |
 
-**Audio bus (built).** The speaker and microphones share one I2S clock, which runs at 48 kHz. `sound/resample.c` turns the microphones into the 16 kHz the wake word needs, and brings Luca's sounds (16 kHz) and voice (24 kHz) up to 48. `sound/mixer.c` adds sounds, voice and music together and turns the music down under talking. 19 recordings of "Hey Luca", each at two loudnesses, scored the same through this path as through an ideal converter.
+**Audio bus (built).** The speaker and microphones share one I2S clock, which runs at 48 kHz. `sound/resample.c` turns the microphones into the 16 kHz the wake word needs, and brings Luca's sounds (16 kHz) and voice (24 kHz) up to 48. `sound/mixer.c` adds sounds, voice and music together. Music stops being heard while Luca listens, or it would hear the singer and not you. Three seconds of music can wait in PSRAM, and one is in hand before it starts, because stations send unevenly. 19 recordings of "Hey Luca", each at two loudnesses, scored the same through this path as through an ideal converter.
 
-**Memory (built).** The 8 MB of PSRAM is on. It holds network and TLS buffers, music, LVGL's objects, and a copy of the code: with music playing, running code from flash halved the frame rate. Drawing buffers and the wake word's working memory stay in internal RAM, where about 37 KB is free with Wi-Fi, listening and talking, and 22 KB with a song running. PSRAM takes GPIO 33 to 37, so the charge signal on GPIO 37 can no longer be read.
+**Memory (built).** The 8 MB of PSRAM is on. It holds network and TLS buffers, music, LVGL's objects, and a copy of the code: with music playing, running code from flash halved the frame rate. Drawing buffers and the wake word's working memory stay in internal RAM, where about 37 KB is free with Wi-Fi, listening and talking, and about 16 KB with a station playing. PSRAM takes GPIO 33 to 37, so the charge signal on GPIO 37 can no longer be read.
 
 **Power.** Luca can tell when a computer is plugged in, but not a plain charger. No pin for the battery level is documented; until one is found, Luca cannot know its charge.
 
@@ -238,7 +242,7 @@ One conversation, from the wake word until 8 s of quiet or 15 min.
 - After 1 s without an answer, the session turns on the thinking face by itself.
 - When you talk over Luca, the session drops the rest of its speech and tells Luca to go quiet.
 
-#### Gate and tools (`app/gate`, `app/tools`): Gate and core tools built; `music` and `find` only answer "not yet"
+#### Gate and tools (`app/gate`, `app/tools`): Gate and core tools built; `music` plays radio only; `find` only answers "not yet"
 
 Every tool, wherever it comes from, is one record: name, description, phrases people say, inputs, risk, time limit, and what runs it.
 

@@ -445,8 +445,11 @@ void mood_player_music(mood_player_t *mp, bool on, uint32_t now_ms) {
   mood_player_react(mp, MOOD_CURIOUS, 1500, now_ms);
 }
 
-void mood_player_beat(mood_player_t *mp, float beat_ms) {
-  if (beat_ms >= 200 && beat_ms <= 2000) mp->beat_ms = beat_ms;
+void mood_player_beat(mood_player_t *mp, float beat_ms, float ago_ms) {
+  if (!(beat_ms >= 200 && beat_ms <= 2000)) return;
+  mp->beat_ms = beat_ms;
+  const float off = ago_ms / beat_ms - mp->beats;
+  mp->beats_behind = off - roundf(off);  // the nearest way round
 }
 
 void mood_player_goal(mood_player_t *mp, uint32_t now_ms) {
@@ -611,7 +614,9 @@ face_params_t mood_player_tick(mood_player_t *mp, uint32_t now_ms) {
   background_tick(mp, now_ms);
   const float took_ms = (float)(now_ms - mp->last_tick_ms);
   mp->last_tick_ms = now_ms;
-  mp->beats = fmodf(mp->beats + took_ms / mp->beat_ms, 2.0f);
+  const float catch_up = mp->beats_behind * fminf(1, took_ms / 300);
+  mp->beats_behind -= catch_up;
+  mp->beats = fmodf(mp->beats + took_ms / mp->beat_ms + catch_up + 2, 2.0f);
   mp->loudness += (mp->voice - mp->loudness) * (1.0f - expf(-took_ms / 45.0f));
 
   const layer_t layer = top_layer(mp, now_ms);

@@ -7,6 +7,8 @@ from pydantic import Field
 
 from app.device.messages import MoodNudge, ShowFace
 from app.memory.memory import Memory
+from app.music.dj import Dj
+from app.music.radio import RadioFailed
 from app.store.base import StoreFailed
 from app.tools.base import Args, Around, NoArgs, Risk, Tool, ToolFailed
 
@@ -113,14 +115,6 @@ async def _mood(args: MoodArgs, around: Around) -> str:
     return "Done. Say nothing about it."
 
 
-class MusicArgs(Args):
-    query: str = Field(max_length=200)
-
-
-async def _music(args: MusicArgs, around: Around) -> str:
-    raise ToolFailed("Luca cannot play music yet.")
-
-
 class FindArgs(Args):
     request: str = Field(max_length=300, description="What the user wants, in a few words")
 
@@ -177,7 +171,6 @@ CORE: list[Tool[Any]] = [
         _mood,
         Risk.READ,
     ),
-    Tool("music", "Plays a song, an artist or a radio station.", MusicArgs, _music, Risk.READ),
     Tool(
         "find",
         "Looks for a way to do something the other tools cannot. Use it once, before saying you can't.",
@@ -219,6 +212,51 @@ def tavily_search(key: str) -> Tool[SearchArgs]:
         Risk.READ,
         9,
         True,
+    )
+
+
+class MusicArgs(Args):
+    action: Literal["play", "pause", "resume", "next", "stop"]
+    query: str = Field(
+        default="", max_length=100, description="For play: the station or the style, in English letters"
+    )
+    kind: Literal["station", "style", "song"] = Field(
+        default="style",
+        description="For play: station if one was named, style for a genre, mood or language, "
+        "song for one song, album or artist",
+    )
+
+
+def music(dj: Dj) -> Tool[MusicArgs]:
+    async def run(args: MusicArgs, around: Around) -> str:
+        if args.action in ("pause", "resume", "stop"):
+            answer = await around.run_on_luca(f"music.{args.action}", {})
+            if args.action == "resume":
+                around.end_soon()
+            return answer
+        try:
+            if args.action == "next":
+                playing = await dj.next(around.send)
+            elif args.kind == "song":
+                raise ToolFailed(
+                    "Luca can only play radio stations so far, not chosen songs. Say so, and offer a "
+                    "station with that kind of music."
+                )
+            else:
+                playing = await dj.play(args.query.strip() or "pop", args.kind, around.send)
+        except RadioFailed as e:
+            raise ToolFailed(str(e)) from e
+        around.end_soon()
+        return f"Playing now: {playing}. Say so in a few words, and nothing else: the music waits for you."
+
+    return Tool(
+        "music",
+        "Plays internet radio on Luca, and controls it. For anything to listen to, such as a style, "
+        "a mood, a language or a station. Pick something yourself if the user leaves it open.",
+        MusicArgs,
+        run,
+        Risk.READ,
+        25,
     )
 
 

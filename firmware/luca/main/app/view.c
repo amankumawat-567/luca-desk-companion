@@ -51,6 +51,7 @@ view_t view_current(void) {
   if (app.page == PAGE_STOPWATCH) return VIEW_STOPWATCH;
   if (app.page == PAGE_DICE) return VIEW_DICE;
   if (app.page == PAGE_CLOCK) return VIEW_CLOCK;
+  if (app.page == PAGE_MUSIC) return VIEW_MUSIC;
   return app.page == PAGE_TIMER ? VIEW_TIMER : VIEW_FACE;
 }
 
@@ -113,7 +114,7 @@ static void draw_ears(view_t view, const face_params_t *f, uint32_t now_ms) {
   s_face_cy = cy;
 
   const int32_t heard_ms = app.heard_ms ? (int32_t)(now_ms - app.heard_ms) : -1;
-  const bool corner = view == VIEW_CLOCK || view == VIEW_TIMER || view == VIEW_DICE || view == VIEW_STOPWATCH;
+  const bool corner = view == VIEW_CLOCK || view == VIEW_TIMER || view == VIEW_DICE || view == VIEW_STOPWATCH || view == VIEW_MUSIC;
   if (eased < 0.03f || (view != VIEW_FACE && !corner)) {
     ears_show(NULL, false);
     return;
@@ -179,6 +180,9 @@ void view_draw(uint32_t now_ms) {
   ui_alarm_note(view == VIEW_RINGING ? ALARM_NOTE_RINGING : (missed ? ALARM_NOTE_MISSED : ALARM_NOTE_NONE), &app.alarm.what);
   ui_stopwatch(view == VIEW_STOPWATCH ? app_stopwatch_ms() : -1, app.stopwatch.running);
   ui_sorry(view == VIEW_SORRY ? talking_sorry() : NULL);
+  static const char *const HINTS[] = {[PLAYING_NONE] = "", [PLAYING_OPENING] = "Opening", [PLAYING_ON] = "Tap to pause",
+                                      [PLAYING_PAUSED] = "Paused. Tap to play", [PLAYING_LOST] = "Looking for another"};
+  ui_music(view == VIEW_MUSIC ? playing_title() : NULL, HINTS[playing()]);
   if (app.set_page == SET_QUIET) ui_quiet_set(app.settings.quiet);
   draw_ears(view, &f, now_ms);
   ui_dice_corner(view != VIEW_DICE ? 0 : (app.coin ? 2 : 1));
@@ -218,6 +222,7 @@ void view_show(uint32_t now_ms) {
       [VIEW_RINGING] = {54, 84, EYE_SCALE, true},
       [VIEW_QUESTION] = {28, 62, EYE_SCALE * 0.5f, true},
       [VIEW_SORRY] = {EYE_SOCKET_U, 96, EYE_SCALE, true},
+      [VIEW_MUSIC] = {54, 78, EYE_SCALE, true},
   };
   const view_t view = view_current();
   gesture_consume(&app.gesture);  // a finger already down belongs to the screen it landed on

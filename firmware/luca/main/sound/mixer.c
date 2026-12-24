@@ -34,7 +34,7 @@ void mixer_run(mixer_t *m, const mix_input_t *in, int16_t out[MIX_FRAMES * 2]) {
     m->voice_tail -= MIX_VOICE;
   }
 
-  const float target = has_voice || in->quieter ? MUSIC_UNDER_TALK : (has_sound ? MUSIC_UNDER_SOUND : 1.0f);
+  const float target = in->hush ? 0 : has_voice ? MUSIC_UNDER_TALK : (has_sound ? MUSIC_UNDER_SOUND : 1.0f);
   for (int i = 0; i < MIX_FRAMES; i++) {
     m->music_level += fmaxf(-GLIDE, fminf(GLIDE, target - m->music_level));
     const float own = (has_sound ? sound[i] : 0) + (has_voice ? voice[i] : 0);

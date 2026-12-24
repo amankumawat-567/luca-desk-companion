@@ -324,6 +324,14 @@ static bool set_tool(const char *name, const cJSON *args, answer_t *a, uint32_t 
   return say(a, true, "Volume is %d%%", app.settings.volume * 100 / VOLUME_MAX);
 }
 
+static bool music_tool(const char *what, answer_t *a, uint32_t now_ms) {
+  const bool pause = !strcmp(what, "pause"), stop = !strcmp(what, "stop");
+  if (!pause && !stop && strcmp(what, "resume")) return say(a, false, "Luca does not know that tool.");
+  if (!(pause ? playing_pause(now_ms) : (stop ? playing_stop(now_ms) : playing_resume(now_ms)))) return say(a, false, "There is no music.");
+  if (!stop) go_to(PAGE_MUSIC, now_ms);
+  return say(a, true, stop ? "The music is off" : (pause ? "The music is paused" : "The music goes on"));
+}
+
 static bool chance(bool coin, answer_t *a, uint32_t now_ms) {
   app.coin = coin;
   if (coin) flip_coin(now_ms);
@@ -337,6 +345,7 @@ static bool chance(bool coin, answer_t *a, uint32_t now_ms) {
 static bool run(const char *name, const cJSON *args, answer_t *a, uint32_t now_ms) {
   if (!strncmp(name, "timer.", 6)) return timer_tool(name + 6, args, a, now_ms);
   if (!strncmp(name, "stopwatch.", 10)) return stopwatch_tool(name + 10, a, now_ms);
+  if (!strncmp(name, "music.", 6)) return music_tool(name + 6, a, now_ms);
   if (!strcmp(name, "focus.start")) return focus_start(args, a, now_ms);
   if (!strcmp(name, "alarm.set")) return alarm_set(args, a, now_ms);
   if (!strcmp(name, "alarm.list")) return alarm_list(a, now_ms);

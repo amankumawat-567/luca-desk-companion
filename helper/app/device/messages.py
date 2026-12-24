@@ -36,6 +36,11 @@ class Alarm(Message):
     on: bool = True
 
 
+class Music(Message):
+    title: Short = ""
+    playing: bool = False
+
+
 class State(Message):
     time: datetime | None = None  # left out while Luca's clock isn't set
     battery: int | None = Field(default=None, ge=0, le=100)
@@ -46,6 +51,7 @@ class State(Message):
     brightness: int | None = Field(default=None, ge=0, le=100)
     theme: Short | None = None
     quiet: bool | None = None
+    music: Music | None = None  # playing or paused
     timers: list[Timer] = Field(default=[], max_length=8)
     alarms: list[Alarm] = Field(default=[], max_length=8)
 
@@ -203,16 +209,24 @@ class Chime(Message):
     reason: Short
 
 
+class Track(Message):
+    track_id: Short
+    source: Literal["radio", "youtube"]
+    title: str
+    artist: str = ""
+    seconds: int | None = None  # a station has no end
+
+
 class MusicPlay(Message):
     type: Literal["music.play"] = "music.play"
-    track: dict[str, Any]
+    track: Track
     url: str
     at: float = 0
 
 
 class MusicControl(Message):
     type: Literal["music.control"] = "music.control"
-    action: Literal["pause", "resume", "stop", "quieter"]
+    action: Literal["pause", "resume", "stop"]
 
 
 class MoodNudge(Message):

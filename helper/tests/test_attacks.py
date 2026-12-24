@@ -82,6 +82,9 @@ class World:
     async def send_sound(self, frame: bytes) -> None:
         pass
 
+    def end_soon(self) -> None:
+        pass
+
     async def run_on_luca(self, name: str, args: dict[str, Any]) -> str:
         return "ok"
 

@@ -238,6 +238,18 @@ int main(int argc, char **argv) {
   face_params_t shut = face_params_neutral(); shut.l.h *= 0.16f; shut.r.h *= 0.16f;
   eye_show(&l, true); eye_show(&r, true); eye_place(&l, 96, 96, 2); eye_place(&r, 200, 96, 2);
   eye_set_params(&l, &shut.l); eye_set_params(&r, &shut.r);
+  mood_player_t mp;
+  mood_player_init(&mp, 0);
+  mood_player_music(&mp, true, 0);
+  face_params_t vibe = {0};
+  for (uint32_t ms = 0; ms < 6200; ms += 25) vibe = mood_player_tick(&mp, ms);
+  eye_place(&l, 94, 78, EYE_SCALE); eye_place(&r, 202, 78, EYE_SCALE);
+  eye_set_params(&l, &vibe.l); eye_set_params(&r, &vibe.r);
+  eye_show(&l, true); eye_show(&r, true);
+  ui_music("Radio Mirchi", "Tap to pause"); save(dir, "m_short");
+  ui_music("Radio Hungama Bollywood Dil Se", "Paused. Tap to play"); save(dir, "m_two");
+  ui_music("BBC World Service from London every hour", "Opening"); save(dir, "m_long");
+  ui_music(NULL, NULL);
   ui_sorry("Try me in a minute"); save(dir, "s_minute");
   ui_sorry("I've run out of talk for now"); save(dir, "s_limit");
   ui_sorry(NULL);

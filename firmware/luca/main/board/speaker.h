@@ -35,6 +35,8 @@ float speaker_voice_level(void);   // how loud, 0..1, before the volume
 // once music is switched off.
 bool speaker_music(bool on);
 bool speaker_music_write(const int16_t *pairs, size_t bytes);
-void speaker_music_quieter(bool quieter);
+void speaker_music_hush(bool on);    // not heard, but it goes on
+bool speaker_music_flowing(void);    // there is music coming out, or hushed
+bool speaker_music_beat(float *beat_ms, float *ago_ms);  // see sound/beat.h
 void speaker_music_end(void);        // no more is coming: plays what's left, then switches off
 uint32_t speaker_music_gaps(void);  // times it ran dry in the middle, since start-up

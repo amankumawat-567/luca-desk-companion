@@ -37,7 +37,7 @@ DOC = Path(__file__).parents[2] / "docs" / "helper-api.md"
 FROM_LUCA: list[dict[str, Any]] = [
     {"type": "hello", "protocol": 1, "firmware": "2.0", "sound": ["pcm"], "state": {}},
     {"type": "state", "state": {"battery": 82, "charging": True, "page": "clock", "mood": "sad", "volume": 60,
-     "quiet": False, "timers": [{"label": "tea", "seconds_left": 60, "paused": False}],
+     "quiet": False, "music": {"title": "Radio", "playing": True}, "timers": [{"label": "tea", "seconds_left": 60, "paused": False}],
      "alarms": [{"id": 1, "time": "06:00", "days": ["mon"], "label": "gym", "on": True}]}},
     {"type": "session.start", "session": "s1", "state": {"time": "2026-12-24T21:00:00+05:30"}},
     {"type": "session.end", "session": "s1", "reason": "swipe"},
@@ -61,7 +61,18 @@ FROM_HELPER: list[dict[str, Any]] = [
     {"type": "confirm.close", "confirm": "q1"},
     {"type": "job", "job": "j1", "name": "Plan my day", "done": 1, "of": 3, "status": "running"},
     {"type": "chime", "reason": "job"},
-    {"type": "music.play", "track": {"track_id": "yt_1"}, "url": "https://example.com/a.aac", "at": 0.0},
+    {
+        "type": "music.play",
+        "track": {
+            "track_id": "yt_1",
+            "source": "youtube",
+            "title": "Song",
+            "artist": "Artist",
+            "seconds": 213,
+        },
+        "url": "https://example.com/a.aac",
+        "at": 0.0,
+    },
     {"type": "music.control", "action": "pause"},
     {"type": "mood.nudge", "by": 5},
     {"type": "error", "code": "starting", "message": "Try me in a minute.", "retry": True},

@@ -1,6 +1,8 @@
 #include "sound/music.h"
 
 #include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
 #include "board/audio_bus.h"
 #include "board/speaker.h"
 #include "esp_audio_dec_default.h"
@@ -13,15 +15,25 @@
 #include "esp_log.h"
 #include "esp_player.h"
 #include "esp_player_advance.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "media_lib_adapter.h"
 
 static const char *TAG = "luca-music";
 
 static esp_player_handle_t s_player;
-static volatile bool s_active;
+static volatile music_state_t s_state;
+static volatile bool s_busy;       // the task has something to do, or is doing it
+static volatile bool s_changing;   // asked for something new; what the player says is about the link before
 static volatile uint32_t s_started;
+static SemaphoreHandle_t s_lock;
+static TaskHandle_t s_task;
+static char *s_next;  // the link to open; NULL: just close
 
-bool music_active(void) { return s_active; }
+music_state_t music_state(void) { return s_state; }
+bool music_active(void) { return s_busy || s_state == MUSIC_OPENING || s_state == MUSIC_PLAYING; }
 uint32_t music_started(void) { return s_started; }
 
 static int write_out(uint8_t *pcm, uint32_t bytes, void *ctx) {
@@ -32,8 +44,10 @@ static int write_out(uint8_t *pcm, uint32_t bytes, void *ctx) {
 
 static esp_player_err_t on_event(esp_player_event_msg_t *e, void *ctx) {
   (void)ctx;
+  if (s_changing) return ESP_PLAYER_ERR_OK;
   switch (e->event_type) {
     case ESP_PLAYER_EVENT_PLAYED:
+      s_state = MUSIC_PLAYING;
       s_started++;
       ESP_LOGI(TAG, "playing");
       break;
@@ -41,13 +55,12 @@ static esp_player_err_t on_event(esp_player_event_msg_t *e, void *ctx) {
     case ESP_PLAYER_EVENT_ERROR:
       speaker_music_end();
       ESP_LOGW(TAG, "failed (%d)", e->data ? (int)*(esp_player_error_source_t *)e->data : -1);
-      s_active = false;
+      s_state = MUSIC_FAILED;
       break;
     case ESP_PLAYER_EVENT_FINISHED:
-    case ESP_PLAYER_EVENT_STOPPED:
       speaker_music_end();
       ESP_LOGI(TAG, "ended");
-      s_active = false;
+      s_state = MUSIC_ENDED;
       break;
     default: break;
   }
@@ -101,26 +114,73 @@ static bool start(void) {
   return true;
 }
 
-bool music_play(const char *url) {
+static bool open_link(const char *url) {
   if (!start()) {
     ESP_LOGE(TAG, "could not start");
     return false;
   }
-  if (s_active) music_stop();
   const esp_player_data_src_t src = {.url = url, .av_mask = ESP_PLAYER_MASK_AUDIO};
   if (!speaker_music(true)) {
     ESP_LOGW(TAG, "there is no speaker");
     return false;
   }
-  s_active = true;
   if (esp_player_set_data_src(s_player, &src) == ESP_PLAYER_ERR_OK && esp_player_run(s_player) == ESP_PLAYER_ERR_OK) return true;
   ESP_LOGW(TAG, "could not open the link");
   speaker_music(false);
-  return s_active = false;
+  return false;
+}
+
+// Closing a link waits for the network, for many seconds if the other side is gone.
+static void music_task(void *arg) {
+  (void)arg;
+  while (1) {
+    if (!s_changing) {  // two wishes may have been taken as one, so a wake-up alone means nothing
+      ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+      continue;
+    }
+    speaker_music(false);  // first, so nothing waits for room in the buffer
+    if (s_player) esp_player_stop(s_player);
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    char *url = s_next;
+    s_next = NULL;
+    s_changing = false;
+    xSemaphoreGive(s_lock);
+    const bool failed = url && !open_link(url);
+    free(url);
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    if (!s_changing) {  // or there is more to do already
+      if (failed) s_state = MUSIC_FAILED;
+      s_busy = false;
+    }
+    xSemaphoreGive(s_lock);
+  }
+}
+
+static bool change(char *url) {
+  if (!s_task) {
+    s_lock = xSemaphoreCreateMutex();
+    if (!s_lock || xTaskCreatePinnedToCoreWithCaps(music_task, "music", 5120, NULL, 3, &s_task, 0, MALLOC_CAP_SPIRAM) != pdPASS) {
+      free(url);
+      s_task = NULL;
+      return false;
+    }
+  }
+  xSemaphoreTake(s_lock, portMAX_DELAY);
+  free(s_next);
+  s_next = url;
+  s_changing = s_busy = true;
+  s_state = url ? MUSIC_OPENING : MUSIC_OFF;
+  xSemaphoreGive(s_lock);
+  speaker_music(false);
+  xTaskNotifyGive(s_task);
+  return true;
+}
+
+bool music_play(const char *url) {
+  char *copy = strdup(url);
+  return copy && change(copy);
 }
 
 void music_stop(void) {
-  speaker_music(false);  // first, so nothing waits for room in the buffer
-  if (s_player) esp_player_stop(s_player);
-  s_active = false;
+  if (s_task && s_state != MUSIC_OFF) change(NULL);
 }

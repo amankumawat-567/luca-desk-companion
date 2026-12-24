@@ -68,7 +68,7 @@ Three things on the unit Luca was built on differ from the board's own notes, or
 | Pat it 4 times in 5 seconds | Heart eyes |
 | Say “Hey Luca” | Wakes, looks up and is happy, without a sound (switch it on first) |
 | Shake it | Gets dizzy; on the dice page, rolls the dice or flips the coin. Four shakes in a minute annoy it |
-| Swipe sideways | Moves between dice, face, clock, timer and stopwatch |
+| Swipe sideways | Moves between dice, face, music while there is some, clock, timer and stopwatch |
 | Swipe up on the clock | Opens the alarms |
 | Press the power button | Opens or closes settings |
 | Press + or − | Changes the volume, down to silent |
@@ -87,6 +87,8 @@ Three things on the unit Luca was built on differ from the board's own notes, or
 **Settings.** Swipe up and down for brightness, mood, theme, time, date, Wi-Fi, voice and quiet mode. In quiet mode Luca makes no chirps; alarms still ring, and it still answers you. Luca picks its own moods until you choose one. The three themes, Lucky, Cream and Sky, each have their own eye shape.
 
 **Hey Luca.** Off until you choose Name or Talk on the Voice page in settings. Luca grows a pair of ears while it can hear its name. With Name, Luca looks up when you call it. All the listening happens on the device: no sound is saved or sent, and when it's off the microphones aren't read at all. It uses more power, so it works best plugged in. To teach it another name, see [`wakeword`](wakeword/).
+
+**Music.** Ask for a kind of music or a radio station: "Play some jazz", "Put on BBC World Service", "Another station", "Stop the music". The music page opens and Luca nods to the beat. Tap that page, or pat its face, to pause; tap the page to go on. It goes silent while Luca listens to you, and an alarm pauses it. The stations are free and come from [radio-browser.info](https://www.radio-browser.info). Songs by name are not there yet.
 
 **Talking.** With Talk, Luca answers. Say "Hey Luca" and carry on: ask it something, or tell it to set a timer, an alarm, the stopwatch, the brightness, the volume or the theme, or to roll the dice. The screen goes to the page where it happened. "Cancel" takes back the last change. Tap to stop it speaking, swipe to end the chat; it also ends after 8 seconds of quiet. If something needs your yes, the question shows on screen.
 

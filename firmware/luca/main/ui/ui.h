@@ -98,6 +98,10 @@ bool ui_question_is_long(void);      // so long that the eyes have to make room
 int ui_question_at(int x, int y);  // 1 yes, 0 no, -1 neither
 void ui_sorry(const char *text);     // under closed eyes; NULL hides it. Cheap to call every frame.
 
+// ui_music.c: under the eyes; NULL hides it. Cheap to call every frame.
+void ui_music_create(lv_obj_t *screen);
+void ui_music(const char *title, const char *hint);  // the hint must stay where it is
+
 typedef enum { DICE_UI_NONE, DICE_UI_WAITING, DICE_UI_ROLLING, DICE_UI_LANDED } dice_ui_t;
 void ui_dice_show(dice_ui_t mode, int total);  // Cheap to call every frame.
 void ui_coin_show(dice_ui_t mode, bool heads);
