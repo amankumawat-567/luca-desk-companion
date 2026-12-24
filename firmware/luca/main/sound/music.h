@@ -7,7 +7,7 @@
 
 typedef enum { MUSIC_OFF, MUSIC_OPENING, MUSIC_PLAYING, MUSIC_FAILED, MUSIC_ENDED } music_state_t;
 
-bool music_play(const char *url);  // http or https; AAC, MP3, HLS and others. Replaces what was playing
+bool music_play(const char *url);  // http or https: AAC, MP3 and others; or a song, see song_link(). Replaces what was playing
 void music_stop(void);
 music_state_t music_state(void);  // of the last link
 bool music_active(void);          // a link may still be open, so the network has to stay

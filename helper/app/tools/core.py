@@ -232,8 +232,9 @@ class MusicArgs(Args):
     instead: str = Field(
         default="",
         max_length=40,
-        description="For song, artist and album: one or two words for radio like it, should the song not be "
-        "had, such as bollywood, rock or jazz",
+        description="For song, artist and album: radio like it, should the song not be had. For Indian music "
+        "one of hindi, bollywood, punjabi, tamil, telugu; hindi unless you are sure the song is in another "
+        "language, and never from the artist's surname. Else a genre, such as rock, pop or jazz",
     )
 
 

@@ -39,7 +39,7 @@ luca-desk-companion/
     │   ├── jobs/            Planned. The job board and the second brain
     │   ├── memory/          About you, chat summaries, what is never kept
     │   └── store/           SQLite for local work, Supabase otherwise
-    ├── microytmusic/        Planned. Search, playlists, queue and audio. Knows nothing of Luca
+    │   ├── music/           Finds songs and stations, and decides what comes next
     └── tests/
 ```
 
@@ -59,15 +59,16 @@ flowchart LR
     S[Session]
     G[Gate and tools]
     J[Job board]
-    M[microytmusic]
+    M[Songs and stations]
     R[Memory]
   end
   W <-->|one secure WebSocket| S
-  P <-->|songs, over HTTPS| M
+  P <-->|the sound, over HTTPS| Y
+  M -->|what to play| S
   S <--> GL[gemini-4-live]
   G <--> C[Composio and other MCPs]
   J <--> Q[Groq]
-  M <--> Y[YouTube Music]
+  M <-->|search| Y[YouTube Music]
   P <-->|radio, straight from the station| RB[Radio stations]
   R <--> DB[(Supabase)]
   J <--> DB
@@ -149,21 +150,18 @@ After a restart, steps that only read run again. A step that changes something, 
 
 ### Flow: playing music
 
-The radio half is built (`app/music`): the `music` tool looks up stations, tries up to ten of them at once and keeps those that really send sound, and Luca opens the best. If it fails, or drops out later, the next one takes over, up to three in a row. Songs are built too, except playlists: the queue is in `app/music/dj.py`, signed links in `app/music/songs.py`. Two dead songs in a row end in a station.
+The radio half is built (`app/music`): the `music` tool looks up stations, tries up to ten of them at once and keeps those that really send sound, and Luca opens the best. If it fails, or drops out later, the next one takes over, up to three in a row. Songs are built too, except playlists: the queue is in `app/music/dj.py`, the search in `app/music/songs.py`, and Luca gets the sound itself (`sound/song.c`). Two dead songs in a row end in a station.
 
 ```mermaid
 flowchart TD
   A["play_music(query)"] --> B{A station, or a kind of music?}
   B -->|"yes"| R[Radio Browser: find a station]
-  B -->|"no"| T{Over this month's traffic limit?}
-  T -->|yes| R
-  T -->|"no"| S[microytmusic: search]
-  S --> V[Get the audio link now, so a dead song is found early]
-  V -->|works| Q[Set the queue, send music.play]
-  V -->|fails twice| R
-  Q --> P[Luca opens the stream]
+  B -->|"no"| S[YouTube Music: search]
+  S --> Q[Set the queue, send music.play with the song's id]
+  Q --> P[Luca gets it from YouTube]
+  P -->|fails twice| R
   R --> P2[Luca opens the station directly]
-  P --> E[20 s before the end: get the next song ready]
+  P --> E[It ends: the next song, or one like it]
 ```
 
 ## 3. Core components
@@ -203,6 +201,7 @@ flowchart TD
 | `app/talking.c` | Built. When to connect, which face to show, and what to do when it fails. How long to wait is in `voice/conversation.c`, tested on a computer |
 | `app/voice_tools.c` | Built. What the helper can ask of Luca, with every input checked, and `undo` |
 | `sound/music.c` | Built. Plays one audio link with Espressif's ESP Player. Opens and closes links in a task of its own, because a dead server can hold that up for seconds |
+| `sound/song.c` | Built. Gets a song from YouTube and plays it. One task fetches, up to 40 s ahead in PSRAM; the other decodes. `sound/song_parts.c` reads the answers and the file: pure logic, tested on a computer |
 | `sound/beat.c` | Built. Finds the beat from the low notes of the last 4 s, so Luca nods in time. Pure logic, tested on a computer |
 | `app/playing.c` | Built. The music page: opening, playing, paused, and telling the helper when a station fails |
 
@@ -263,52 +262,27 @@ Every tool, wherever it comes from, is one record: name, description, phrases pe
 
 For work over 5 s. A Groq model writes and updates the steps; code runs them, sets their status and enforces limits: 2 jobs, 8 steps each, 60 s a step, 5 min a job. Steps list what they `need`, and any that need nothing more run together. The voice model sees one line per job.
 
-#### microytmusic (`helper/microytmusic`): Search, albums, similar songs and streaming built
+#### Songs (`app/music`): Search, albums, similar songs and the queue built
 
-A small YouTube Music service in a package of its own. It has no idea what Luca is, so it can be tested alone, or moved to a computer at home if YouTube blocks Render.
-
-```mermaid
-flowchart LR
-  API[Player] --> Q[Queue]
-  API --> C[Catalogue: ytmusicapi]
-  API --> A[Audio: yt-dlp]
-  A --> K[(Links kept 30 min)]
-  A --> S[Stream: ffmpeg]
-  Q --> D[(Playlists in Supabase)]
-```
+The helper finds songs and decides what comes next. Luca gets the sound itself, because YouTube refuses Render's address and not your home's.
 
 | Part | Job |
 | --- | --- |
-| Catalogue | Search songs, albums, artists and playlists; read a public playlist; get songs like this one. Signed out, always |
-| Playlists | Luca's own lists: create, rename, reorder, add, remove. Import a public YouTube Music playlist by its link |
-| Queue | What is playing and what comes next; shuffle, repeat, and "keep playing songs like this" |
-| Audio | Turns a song into an audio link, one at a time, and keeps it for 30 min |
-| Stream | Repackages the sound as plain AAC that Luca can play as it arrives. No converting, so almost no processor time |
-| Radio | Finds a station Luca can play. Used on request, and when songs fail |
-
-```python
-class Player:                                  # one per listener
-    async def play(self, query: str, kind: Kind = "song") -> Track
-    async def play_playlist(self, ref: str, shuffle: bool = False) -> Track
-    async def next(self) -> Track | None
-    async def previous(self) -> Track | None
-    def pause(self, at_seconds: float) -> None
-    def resume(self) -> Track                  # continues from the same place
-    def shuffle(self, on: bool) -> None
-    def repeat(self, mode: Literal["off", "one", "all"]) -> None
-    def queue(self) -> list[Track]
-```
+| `songs.py` | Searches songs, artists and albums on YouTube Music, and gets songs like this one, with ytmusicapi. Signed out, always |
+| `radio.py` | Finds a station Luca can play. Used on request, and when songs fail |
+| `dj.py` | What is playing and what comes next |
+| Playlists | Planned. Luca's own lists: create, rename, reorder, add, remove. Import a public YouTube Music playlist by its link |
 
 Rules:
 
 - **The helper owns the queue; Luca owns the sound.** Luca plays one link and reports `started`, `ended` or `failed`. The helper answers with the next song.
-- **Traffic is the real limit.** Songs pass through Render, whose free plan includes 5 GB a month. Choose AAC of about 48 kbps first (about 22 MB an hour). At 128 kbps it would be about 58 MB an hour. At 4 GB in a month, which is about 180 or 70 hours, songs stop and radio takes over, because radio does not pass through Render.
-- **Long pauses.** After 60 s paused, the stream closes. Resuming opens it again from the same second.
-- **Links expire.** A refused link is fetched again once; then the song is skipped, and after two skips in a row radio plays.
-- **Songs over 20 min** are refused unless you ask for a mix.
-- **No Google account** is ever connected, and there are no proxies or cookies to get around blocks. If YouTube blocks the server, radio plays.
+- **A song's link is `youtube:` and its id.** `sound/song.c` on Luca asks YouTube for a visitor name and then for the song's address, and gets the sound in pieces of 100 KB, up to 40 s ahead. Sound of about 48 kbps comes first: about 22 MB an hour, none of it through Render.
+- **A pause closes the link.** Going on opens it again from the same second.
+- **Refusals.** YouTube sometimes stops giving a song halfway. Luca then asks for a new address and goes on from the same byte. If that fails too the song is skipped, and after two skips in a row radio plays.
+- **Songs over 20 min** are left out.
+- **No Google account** is ever connected, and there are no proxies or cookies to get around blocks. If YouTube refuses Luca, radio plays.
 
-yt-dlp is the part expected to break. The service installs the newest version each time it starts. Playing YouTube this way is against its terms: keep it for personal use.
+What Luca says to YouTube is the part expected to break, and changing it means flashing Luca. yt-dlp keeps the newest values, under `visionos`. Playing YouTube this way is against its terms: keep it for personal use.
 
 #### Memory (`app/memory`): Built
 
@@ -336,13 +310,13 @@ No Redis: one user on one service has nothing to share between processes.
 | Tavily | Web search. Google's own needs a paid key: with a free one it ends every conversation at the start | HTTPS | Says it cannot search |
 | Composio | Google Calendar first | MCP | Says that app is not answering |
 | Other MCP servers | Added later, from settings | MCP over HTTP | The same |
-| YouTube Music | Songs and playlists | ytmusicapi, yt-dlp | Radio |
+| YouTube Music | Finding songs; the sound itself goes straight to Luca | ytmusicapi on the helper; HTTPS on Luca | Radio |
 | Radio Browser | Stations | HTTPS; Luca plays the station directly | Last station that worked |
 | Supabase | Storage | HTTPS | Talks without memory; no long jobs |
 
 ## 6. Deployment and infrastructure
 
-- **Helper:** one Docker service on Render's free plan, in Singapore. Image: Python 3.12; ffmpeg for songs. No Deno: solving YouTube's JavaScript took 40 s and 385 MB there, and yt-dlp has a way without it that takes under 5 s. With a tenth of a processor, answers were as quick as without a limit.
+- **Helper:** one Docker service on Render's free plan, in Singapore. Image: Python 3.12. With a tenth of a processor, answers were as quick as without a limit.
 - **Staying awake:** an outside monitor calls `/health` every 5 min, because the free plan sleeps after 15. One service uses at most 744 of the 750 free hours.
 - **Keeping Supabase awake:** the helper deletes old chats once a day, which counts as use.
 - **Deploying:** push to the branch Render follows. Tests run first in GitHub Actions. Deploying ends any conversation, so avoid it mid-chat.
@@ -352,8 +326,8 @@ No Redis: one user on one service has nothing to share between processes.
 | Limit | Free amount | What the helper does |
 | --- | --- | --- |
 | Render time | 750 hours a month | One service only |
-| Render traffic | 5 GB a month; $0.15 per GB after that if a card is linked, otherwise the service stops | Counts all it sends, voice and songs; stops songs at 4 GB. Keep no card on the account |
-| Render size | 512 MB of memory, 0.1 processor | One song at a time, never converted |
+| Render traffic | 5 GB a month; $0.15 per GB after that if a card is linked, otherwise the service stops | Counts the voice it sends. Songs and stations don't pass through it. Keep no card on the account |
+| Render size | 512 MB of memory, 0.1 processor | No sound but Luca's voice passes through |
 | gemini-4-live | 65,000 tokens a minute | Small context, and drops the oldest turns of a long chat: about 11,000 tokens a turn at most. Shows the sleepy face at the limit |
 | Groq | Depends on the account | One call a chat |
 | Supabase | 500 MB; pauses after a week | One small read a day |
@@ -363,7 +337,7 @@ Limits were checked on 24 December 2026 and can change.
 ## 7. Security considerations
 
 - **Two tokens.** `DEVICE_TOKEN` lets Luca use its socket, and nothing else. `OWNER_TOKEN` is for settings, apps, memory and tools. Both are at least 32 random characters, compared in constant time. The helper will not start without them.
-- **Song links** carry a signature, made with a third secret (`LINK_SECRET`), and expire after an hour, because the audio player opens a plain link.
+- **`LINK_SECRET`** has to be set but signs nothing for now: songs no longer pass through the helper.
 - **Everything travels encrypted** (TLS), except setup on Luca's own password-protected hotspot.
 - **Keys** live in Render's settings and a local `.env`, never in git.
 - **On the device,** the Wi-Fi password and token are stored unencrypted. Someone holding Luca could read them. Replacing `DEVICE_TOKEN` cuts off a lost Luca.
@@ -396,8 +370,7 @@ Build order: board memory and audio check, alarm and stopwatch, moods, helper on
 
 - The battery level cannot be read, so the low-battery rule for moods and "battery by voice" have nothing to go on.
 - Talking over Luca needs echo cancelling. Until then a tap stops it.
-- Luca plays plain AAC at 128 kbps and low-rate HE-AAC at 48 kbps, from test files. YouTube's own files are still to be tried.
-- Songs must not reach Luca as M4A. In the soak test, 16 of 26 tries at an M4A file failed, against none of 82 for plain AAC, HE-AAC and MP3. The helper always repackages.
+- ESP Player must not be given songs. As an M4A file, 16 of 26 tries failed in the soak test; handed over frame by frame, it fell silent after about a minute without saying so. `sound/song.c` takes the file apart and decodes it itself.
 - `gemini-4-live` can hold a finished job until the chat is idle (`WHEN_IDLE`), but only at its default or minimal thinking level. How a session resumes after a drop still needs testing.
 - ESP Player stays at 1.0.7: later versions need an `esp_codec_dev` that refuses ESP-IDF 5.5.2.
 - Google now recommends `gemini-live-1` for new work, but its free limit was 20 requests a day.

@@ -88,13 +88,6 @@ The tests need no network and no keys. `tests/test_attacks.py` tries to get some
 ## Songs
 
 > [!WARNING]
-> **`microytmusic` is for personal use only.** It streams from YouTube Music without permission from YouTube, which is against its terms of service, and the songs belong to their owners. Don't use it commercially, don't offer it to other people as a service, and don't use it to keep or share copies. You use it at your own risk. It is optional: without it, Luca plays radio.
+> **Songs are for personal use only.** Luca streams them from YouTube without permission from YouTube, which is against its terms of service, and the songs belong to their owners. Don't use this commercially, don't offer it to other people as a service, and don't use it to keep or share copies. You use it at your own risk.
 
-Radio works by itself. For songs by name, install the optional part. It needs ffmpeg, and with Deno it has a second way to get a song when the first fails. The image for Render has the part and ffmpeg already.
-
-```sh
-brew install ffmpeg deno   # deno is optional
-uv sync --group songs
-```
-
-It finds songs on YouTube Music and passes their sound on without converting it, about 22 MB an hour. It uses no account and no cookies. YouTube may refuse at any time; then Luca goes over to radio.
+The helper only finds songs, and more like them, on YouTube Music. It sends Luca the song's id, and Luca gets the sound from YouTube by itself, over your Wi-Fi, about 22 MB an hour. So no song passes through Render, whose address YouTube refuses. No account, cookies or proxies are used, and nothing is kept. YouTube may change something or refuse at any time; then Luca goes over to radio. What Luca says to YouTube is at the top of `firmware/luca/main/sound/song.c`.

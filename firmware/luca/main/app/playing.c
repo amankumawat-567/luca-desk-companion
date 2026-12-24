@@ -75,7 +75,7 @@ static void open_soon(uint32_t now_ms) {
 
 bool playing_start(const char *id, const char *title, const char *url, bool is_song, uint32_t now_ms) {
   const size_t length = strlen(url);
-  if (length >= URL_MAX || (strncmp(url, "http://", 7) && strncmp(url, "https://", 8))) return false;
+  if (length >= URL_MAX || (strncmp(url, "http://", 7) && strncmp(url, "https://", 8) && strncmp(url, "youtube:", 8))) return false;
   if (!id[0] || strlen(id) >= sizeof(s.id)) return false;
   char *copy = strdup(url);
   if (!copy) return false;

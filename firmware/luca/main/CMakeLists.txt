@@ -16,7 +16,7 @@ endif()
 idf_component_register(
     SRCS ${SOURCES} ${MODEL_SOURCE}
     INCLUDE_DIRS "."
-    REQUIRES driver esp_driver_usb_serial_jtag esp_adc esp_lcd esp_timer esp_lcd_jd9853 esp_lvgl_port lvgl nvs_flash esp_wifi esp_netif esp_event json mbedtls esp_app_format esp_websocket_client esp_http_server lwip esp-tflite-micro esp-micro-speech-features esp_player esp_audio_render gmf_audio gmf_core media_lib_sal
+    REQUIRES driver esp_driver_usb_serial_jtag esp_adc esp_lcd esp_timer esp_lcd_jd9853 esp_lvgl_port lvgl nvs_flash esp_wifi esp_netif esp_event json mbedtls esp_app_format esp_websocket_client esp_http_client esp-tls esp_http_server lwip esp-tflite-micro esp-micro-speech-features esp_player esp_audio_render gmf_audio gmf_core media_lib_sal
     EMBED_TXTFILES "time/setup.html"
     EMBED_FILES ${SPOKEN}
 )

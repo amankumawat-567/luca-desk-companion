@@ -30,7 +30,6 @@ class Dj:
         self._radio = radio
         self._songs = songs
         self._start_within = start_within
-        self.base = ""  # the helper's address, as Luca knows it
         self._queue: list[Station | Song] = []
         self._at = 0
         self._skips = 0
@@ -101,7 +100,8 @@ class Dj:
             mine = self._opening
             playing = False
             try:
-                if await self._open(entry, send, wish):
+                if wish == self._wish:
+                    await self._open(entry, send)
                     async with asyncio.timeout(self._start_within):
                         playing = await mine[1]
             except TimeoutError:
@@ -122,46 +122,24 @@ class Dj:
                     else "YouTube is not giving songs now. Offer a station with that kind of music."
                 )
 
-    async def _open(self, entry: Station | Song, send: Send, wish: int) -> bool:
+    async def _open(self, entry: Station | Song, send: Send) -> None:
         if isinstance(entry, Station):
             track, url = Track(track_id=entry.id, source="radio", title=entry.title), entry.url
         else:
-            assert self._songs
-            try:
-                await self._songs.prepare(entry)
-            except SongsFailed as e:
-                log.warning("%s track=%s", e, entry.id)
-                return False
             track = Track(track_id=entry.id, source="youtube", title=entry.title, seconds=entry.seconds)
-            url = self._songs.link(entry, self.base)
-        if wish != self._wish:
-            return False
+            url = entry.link
         await send(MusicPlay(track=track, url=url))
-        return True
 
     def _went_well(self, entry: Station | Song) -> None:
         self._skips = 0
-        if isinstance(entry, Song):  # the next one should follow at once
-            task = asyncio.create_task(self._get_ahead(entry))
+        if isinstance(entry, Song) and entry is self._queue[-1]:  # the next one should follow at once
+            task = asyncio.create_task(self._add_more(entry))
             self._ahead.add(task)
             task.add_done_callback(self._ahead.discard)
-
-    async def _get_ahead(self, song: Song) -> None:
-        assert self._songs
-        queue, at = self._queue, self._at
-        if at + 1 >= len(queue):
-            await self._add_more(song)
-        if at + 1 < len(queue) and isinstance(coming := queue[at + 1], Song):
-            try:
-                await self._songs.prepare(coming)
-            except SongsFailed:
-                queue.remove(coming)
 
     async def _skip(self, entry: Station | Song) -> bool:
         self._skips += 1
         if isinstance(entry, Song):
-            assert self._songs
-            self._songs.forget(entry)
             return self._skips < MOST_SONG_SKIPS and await self._step()
         return self._skips < min(MOST_SKIPS, len(self._queue)) and await self._step()
 

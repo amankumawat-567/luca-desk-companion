@@ -1,21 +1,23 @@
-"""Songs, from microytmusic if it is installed. Luca gets them through the helper, by a signed link."""
+"""Finds songs on YouTube Music, and more like them. Only names and ids: Luca gets the sound itself.
 
-import hashlib
-import hmac
-import importlib
+For personal use only: see the warning in helper/README.md. No account, cookies or proxies.
+"""
+
+import asyncio
 import logging
-import time
-from collections.abc import AsyncIterator
+import re
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from ytmusicapi import YTMusic
+
 from app.music.radio import title
-from app.store.base import Store, StoreFailed
 
 log = logging.getLogger("luca.songs")
 
-LINK_GOOD_FOR_S = 6 * 3600
-MOST_BYTES = 4_000_000_000  # a month, songs and voice: Render gives 5 GB away
+LONGEST_S = 20 * 60
+ANSWER_WITHIN_S = 8
+ID = re.compile(r"[\w-]{11}")
 
 SongKind = Literal["song", "artist", "album"]
 
@@ -26,81 +28,71 @@ class Song:
     title: str
     seconds: int | None
 
+    @property
+    def link(self) -> str:
+        """Luca knows what to do with it."""
+        return f"youtube:{self.id}"
+
 
 class SongsFailed(Exception):
     """The message is plain enough for Luca to say."""
 
 
 class Songs:
-    def __init__(self, store: Store, secret: str, service: Any = None) -> None:
-        self._store = store
-        self._secret = secret.encode()
-        self._service = service
+    def __init__(self, service: Any = None) -> None:
+        self._service = service  # made at the first question, because that one goes to the network
 
     async def find(self, query: str, kind: SongKind) -> list[Song]:
-        if await self._too_much():
-            raise SongsFailed("This month's data for songs is used up. Radio still works.")
-        found = await self._ask("album" if kind == "album" else "songs", query)
+        found = await (self._album(query) if kind == "album" else self._search(query))
         if not found:
             raise SongsFailed(f"Nothing was found for {query}.")
         return found[:1] if kind == "song" else found
 
+    async def _search(self, query: str) -> list[Song]:
+        return _songs(await self._ask("search", query, filter="songs", limit=20))
+
+    async def _album(self, query: str) -> list[Song]:
+        for album in await self._ask("search", query, filter="albums", limit=3):
+            if id := album.get("browseId"):
+                return _songs((await self._ask("get_album", id)).get("tracks") or [])
+        return []
+
     async def like(self, song: Song) -> list[Song]:
-        return await self._ask("like", song.id)
+        """What goes well after it, without the song itself."""
+        found = await self._ask("get_watch_playlist", song.id, limit=25)
+        return [s for s in _songs(found.get("tracks") or []) if s.id != song.id]
 
-    async def _ask(self, what: str, *args: str) -> list[Song]:
+    async def _ask(self, what: str, *args: Any, **more: Any) -> Any:
+        def ask() -> Any:
+            self._service = self._service or YTMusic()
+            return getattr(self._service, what)(*args, **more)
+
         try:
-            rows = await getattr(self._service, what)(*args)
-        except Exception as e:
+            async with asyncio.timeout(ANSWER_WITHIN_S):
+                return await asyncio.to_thread(ask)
+        except Exception as e:  # it reads web pages, so anything may go wrong in there
+            log.warning("%s: %s", what, type(e).__name__)
             raise SongsFailed("YouTube Music is not answering.") from e
-        return [Song(s.id, _shown(s.title, s.artist), s.seconds) for s in rows]
-
-    async def prepare(self, song: Song) -> None:
-        try:
-            await self._service.prepare(song.id)
-        except Exception as e:
-            raise SongsFailed("YouTube does not give that song.") from e
-
-    @property
-    def problem(self) -> str:
-        return str(getattr(self._service, "problem", ""))
-
-    def forget(self, song: Song) -> None:
-        self._service.forget(song.id)
-
-    async def _too_much(self) -> bool:
-        try:
-            use = await self._store.usage()
-        except StoreFailed:
-            return False
-        return use.get("song_bytes", 0) + use.get("voice_bytes", 0) >= MOST_BYTES
-
-    def link(self, song: Song, base: str) -> str:
-        expires = int(time.time()) + LINK_GOOD_FOR_S
-        return f"{base}/v1/music/stream/{song.id}.aac?expires={expires}&sig={self._sign(song.id, expires)}"
-
-    def _sign(self, id: str, expires: int) -> str:
-        return hmac.new(self._secret, f"song {id} {expires}".encode(), hashlib.sha256).hexdigest()[:40]
-
-    def signed(self, id: str, expires: int, sig: str) -> bool:
-        return hmac.compare_digest(sig.encode(), self._sign(id, expires).encode()) and expires > time.time()
-
-    async def stream(self, id: str, at: float) -> AsyncIterator[bytes]:
-        sent = 0
-        try:
-            async for data in self._service.stream(id, at):
-                sent += len(data)
-                yield data
-        finally:
-            await self._store.add_usage("song_bytes", sent)
 
 
-def installed() -> Any | None:
-    """The service, or None: the helper does without."""
-    try:
-        return importlib.import_module("microytmusic").YouTubeMusic()
-    except ImportError:
+def _songs(rows: list[dict[str, Any]]) -> list[Song]:
+    songs = []
+    for row in rows:
+        id, seconds = row.get("videoId"), row.get("duration_seconds") or _seconds(row.get("length"))
+        if not id or not ID.fullmatch(id) or row.get("isAvailable") is False or (seconds or 0) > LONGEST_S:
+            continue
+        artist = ((row.get("artists") or [{}])[0] or {}).get("name") or ""
+        songs.append(Song(id, _shown(str(row.get("title") or ""), artist), seconds))
+    return songs
+
+
+def _seconds(length: Any) -> int | None:
+    if not isinstance(length, str) or not re.fullmatch(r"\d+(:\d\d){1,2}", length):
         return None
+    total = 0
+    for part in length.split(":"):
+        total = total * 60 + int(part)
+    return total
 
 
 def _shown(name: str, artist: str) -> str:

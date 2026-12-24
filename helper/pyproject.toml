@@ -11,11 +11,11 @@ dependencies = [
   "pydantic-settings",
   "uvicorn",
   "websockets",
+  "ytmusicapi",
 ]
 
 [dependency-groups]
 dev = ["mypy", "numpy", "pytest", "pytest-asyncio", "ruff", "sounddevice"]
-songs = ["yt-dlp[default]", "ytmusicapi"]  # optional: without them there is only radio
 
 [tool.uv]
 package = false
@@ -40,5 +40,5 @@ strict = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["sounddevice", "yt_dlp", "ytmusicapi", "microytmusic"]
+module = ["sounddevice", "ytmusicapi"]
 ignore_missing_imports = true

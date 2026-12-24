@@ -20,6 +20,8 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "media_lib_adapter.h"
+#include "sound/song.h"
+#include "sound/song_parts.h"
 
 static const char *TAG = "luca-music";
 
@@ -114,7 +116,21 @@ static bool start(void) {
   return true;
 }
 
+static void song_says(music_state_t state) {
+  if (s_changing) return;
+  if (state == MUSIC_PLAYING) s_started++;
+  ESP_LOGI(TAG, "song: %s", state == MUSIC_PLAYING ? "playing" : state == MUSIC_ENDED ? "ended" : "failed");
+  s_state = state;
+}
+
 static bool open_link(const char *url) {
+  char id[SONG_ID + 1];
+  uint32_t from_ms;
+  if (song_link(url, id, &from_ms)) {
+    if (speaker_music(true) && song_open(id, from_ms, song_says)) return true;
+    speaker_music(false);
+    return false;
+  }
   if (!start()) {
     ESP_LOGE(TAG, "could not start");
     return false;
@@ -140,6 +156,7 @@ static void music_task(void *arg) {
     }
     speaker_music(false);  // first, so nothing waits for room in the buffer
     if (s_player) esp_player_stop(s_player);
+    song_close();
     xSemaphoreTake(s_lock, portMAX_DELAY);
     char *url = s_next;
     s_next = NULL;

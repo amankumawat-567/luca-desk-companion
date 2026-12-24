@@ -1,6 +1,6 @@
 # Helper API
 
-**Partly built.** The socket, the health checks, `/v1/status`, and settings and memory work; the rest is planned. So are the messages `event`, `job` and `chime`. `music.*` works. Of the music addresses, `player/play` with a `query` and a `kind`, `player/{action}` without `previous`, and `stream` are built. What Luca's helper offers: one socket for Luca, and a small HTTP API for its owner. How it fits together is in [ARCHITECTURE.md](../ARCHITECTURE.md).
+**Partly built.** The socket, the health checks, `/v1/status`, and settings and memory work; the rest is planned. So are the messages `event`, `job` and `chime`. `music.*` works. Of the music addresses, `player/play` with a `query` and a `kind`, and `player/{action}` without `previous`, are built. What Luca's helper offers: one socket for Luca, and a small HTTP API for its owner. How it fits together is in [ARCHITECTURE.md](../ARCHITECTURE.md).
 
 - Base address: `https://<your-helper>.onrender.com`
 - Everything is under `/v1`, except the health checks.
@@ -12,7 +12,6 @@
 | --- | --- | --- |
 | Luca | `Authorization: Bearer <DEVICE_TOKEN>` | `GET /v1/device` |
 | You | `Authorization: Bearer <OWNER_TOKEN>` | Every other `/v1` endpoint |
-| Luca's audio player | A signed link | One song, for one hour |
 
 A token never goes in an address. Five wrong tokens in a minute from one address are answered with `429` for a minute. The right token always gets in.
 
@@ -88,7 +87,6 @@ An app's key is never sent here. It is added to Render's settings, and `POST /v1
 | `POST /v1/music/player/play` | `{"query": …}`, `{"track_id": …}` or `{"list_id": …, "shuffle": true}` |
 | `POST /v1/music/player/{action}` | `pause`, `resume`, `next` or `previous` |
 | `PATCH /v1/music/player` | `shuffle`, `repeat` (`off`, `one`, `all`), `keep_going` |
-| `GET /v1/music/stream/{track_id}.aac?at=&expires=&sig=` | The sound itself, from second `at`. Signed link; no token |
 
 Playing with no Luca online answers `409 luca_offline`.
 
@@ -167,7 +165,7 @@ Plain sound first, because it is simpler: about 1.9 MB a minute up and 2.9 MB a 
 | `confirm.close` | Takes the question away | `confirm` |
 | `job` | Shows the step dots | `job`, `name`, `done`, `of`, `status` |
 | `chime` | Soft chime and a face, then waits | `reason` |
-| `music.play` | Opens the link, in a chat or not, in place of what was playing | `track`, `url`, `at` |
+| `music.play` | Opens the `url`, in a chat or not, in place of what was playing. For a song it is `youtube:` and the song's id, and Luca gets the sound itself | `track`, `url`, `at` |
 | `music.control` | `pause`, `resume` or `stop` | `action` |
 | `mood.nudge` | Moves happiness, at most 10 either way | `by` |
 | `error` | Shows or says the message | `code`, `message`, `retry` |
