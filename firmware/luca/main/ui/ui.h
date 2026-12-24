@@ -20,6 +20,7 @@ typedef enum {
   SET_DATE,
   SET_WIFI,
   SET_VOICE,
+  SET_QUIET,
   SET_COUNT,
 } set_page_t;
 
@@ -40,6 +41,7 @@ void ui_wifi_set(const wifi_time_status_t *w);
 // Fills in the voice page. Cheap to call every frame.
 typedef enum { VOICE_UI_OFF, VOICE_UI_LISTENING, VOICE_UI_HEARD, VOICE_UI_PAUSED, VOICE_UI_FAILED } voice_ui_t;
 void ui_voice_set(bool on, voice_ui_t state);
+void ui_quiet_set(bool on);  // the same for the quiet mode page
 
 // Where touches land.
 bool ui_on_slider(int y);
@@ -80,6 +82,9 @@ void ui_stopwatch(int64_t ms, bool running);              // below 0 hides it
 
 typedef enum { DICE_UI_NONE, DICE_UI_WAITING, DICE_UI_ROLLING, DICE_UI_LANDED } dice_ui_t;
 void ui_dice_show(dice_ui_t mode, int total);  // Cheap to call every frame.
+void ui_coin_show(dice_ui_t mode, bool heads);
+void ui_dice_corner(int shows);  // 0 nothing, 1 a coin to tap, 2 a die to go back
+bool ui_on_dice_corner(int x, int y);
 
 void ui_message_show(const char *msg);  // under the eyes; NULL hides it
 void ui_face_bar(float left);           // time left as a thin bar, 0..1; negative hides it

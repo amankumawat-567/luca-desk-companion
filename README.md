@@ -8,7 +8,7 @@
   <img src="docs/images/luca.gif" alt="Luca glancing around, cheering up when patted, getting dizzy when shaken, and falling asleep" width="296">
 </p>
 
-Luca sits on your desk and drifts between moods. Pat it, or say “Hey Luca”, and it cheers up. Shake it and it gets dizzy. Leave it alone and it falls asleep. It's also a clock, a focus timer and a pair of dice, all drawn with the same two eyes.
+Luca sits on your desk and drifts between moods. Pat it, or say “Hey Luca”, and it cheers up. Shake it and it gets dizzy. Leave it alone and it falls asleep. It's also a clock, a focus timer, a pair of dice and a coin, all drawn with the same two eyes.
 
 It stays quiet unless you touch it or a timer ends, and it works without an account, an app or the cloud. Wi-Fi is optional, and only used to set the clock.
 
@@ -64,14 +64,19 @@ Three things on the unit Luca was built on differ from the board's own notes, or
 
 | Do this | And Luca |
 | --- | --- |
-| Pat the screen | Cheers up and chirps. Also wakes it, or consoles it when sad |
+| Pat the screen | Cheers up and chirps. Also wakes it, or consoles it when sad or annoyed |
+| Pat it 4 times in 5 seconds | Heart eyes |
 | Say “Hey Luca” | Wakes, looks up and is happy, without a sound (switch it on first) |
-| Shake it | Gets dizzy; on the dice page, rolls the dice |
+| Shake it | Gets dizzy; on the dice page, rolls the dice or flips the coin. Four shakes in a minute annoy it |
 | Swipe sideways | Moves between dice, face, clock, timer and stopwatch |
 | Swipe up on the clock | Opens the alarms |
 | Press the power button | Opens or closes settings |
 | Press + or − | Changes the volume, down to silent |
 | Leave it for 10 minutes | Falls asleep and dims, unless the clock is showing, or the timer or stopwatch is running |
+
+**Moods.** Luca keeps track of its energy and happiness. Pats and finished focus sessions raise them, shaking lowers its happiness, and both drift back over an hour or so. How it feels decides which moods come up. It winds down after 22:00.
+
+**Dice and coin.** Shake Luca to roll two dice. Tap the small coin in the corner to switch to a coin, which flips with a tap or a shake. The small die switches back.
 
 **Focus timer.** Tap − or + to set 5 to 90 minutes, and the middle to start. The eyes drain as time passes. Tap to pause. Swipe up or down before starting to set the break instead. When time is up, tap to start the break.
 
@@ -79,7 +84,7 @@ Three things on the unit Luca was built on differ from the board's own notes, or
 
 **Stopwatch.** Tap to start or pause, hold to reset. It keeps counting while you look at other pages.
 
-**Settings.** Swipe up and down for brightness, mood, theme, time, date, Wi-Fi and voice. Luca picks its own moods until you choose one. The three themes, Lucky, Cream and Sky, each have their own eye shape.
+**Settings.** Swipe up and down for brightness, mood, theme, time, date, Wi-Fi, voice and quiet mode. In quiet mode only alarms make a sound. Luca picks its own moods until you choose one. The three themes, Lucky, Cream and Sky, each have their own eye shape.
 
 **Hey Luca.** Off until you switch it on, on the Voice page in settings. Luca grows a pair of ears while it can hear its name. The listening happens on the device: no sound is saved or sent, and when it's off the microphones aren't read at all. It uses more power, so it works best plugged in. To teach it another name, see [`wakeword`](wakeword/).
 

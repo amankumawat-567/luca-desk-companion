@@ -8,6 +8,7 @@
 #include "esp_lvgl_port.h"
 #include "esp_random.h"
 #include "face/anim_timeline.h"
+#include "face/dice.h"
 #include "time/clock.h"
 #include "time/wifi_time.h"
 #include "voice/voice.h"
@@ -24,7 +25,7 @@ static uint32_t s_volume_shown_ms;
 void react_to_pat(uint32_t now_ms) {
   mood_t was = mood_player_pat(&app.mood, now_ms);
   if (was == MOOD_ASLEEP) sound_play(&SND_WAKE);
-  else if (was == MOOD_SAD) sound_play(&SND_COMFORT);
+  else if (was == MOOD_SAD || was == MOOD_ANNOYED || was == MOOD_LOVE) sound_play(&SND_COMFORT);
   else sound_play_pat();
   ESP_LOGI(TAG, "pat");
 }
@@ -59,6 +60,26 @@ void roll_dice(uint32_t now_ms) {
   mood_player_stay_awake(&app.mood, now_ms);
   sound_play(&SND_DICE);
   ESP_LOGI(TAG, "dice %d %d", app.dice[0], app.dice[1]);
+}
+
+void flip_coin(uint32_t now_ms) {
+  app.coin_side = esp_random() % 2 ? COIN_HEADS : COIN_TAILS;
+  app.coin_t0_ms = now_ms;
+  mood_player_stay_awake(&app.mood, now_ms);
+  sound_play(&SND_DICE);
+  ESP_LOGI(TAG, "coin %s", app.coin_side == COIN_HEADS ? "heads" : "tails");
+}
+
+static void dice_gesture(gesture_type_t g, bool shaken, uint32_t now_ms) {
+  if (g == GESTURE_TAP && ui_on_dice_corner(app.gesture.press_x, app.gesture.press_y)) {
+    app.coin = !app.coin;
+    sound_play(&SND_TAP);
+    view_show(now_ms);
+  } else if (app.coin && (shaken || g == GESTURE_TAP)) {
+    flip_coin(now_ms);
+  } else if (shaken) {
+    roll_dice(now_ms);
+  }
 }
 
 void change_volume(int step, uint32_t now_ms) {
@@ -108,6 +129,7 @@ void app_init(uint32_t now_ms) {
   app.settings = settings_load();
   alarms_load();
   speaker_set_volume(app.settings.volume);
+  speaker_set_quiet(app.settings.quiet);
   if (lvgl_port_lock(0)) {
     view_create();
     view_apply_theme();
@@ -146,7 +168,7 @@ void app_frame(bool touched, int x, int y, bool shaken, uint32_t now_ms) {
   } else if (view == VIEW_TIMER) {
     timer_gesture(g, now_ms);
   } else if (view == VIEW_DICE) {
-    if (shaken) roll_dice(now_ms);
+    dice_gesture(g, shaken, now_ms);
   } else if (view == VIEW_STOPWATCH) {
     stopwatch_gesture(g);
   } else if (view == VIEW_CLOCK && g == GESTURE_SWIPE_UP) {
@@ -171,7 +193,17 @@ void app_frame(bool touched, int x, int y, bool shaken, uint32_t now_ms) {
     s_volume_shown = false;
     lvgl_port_unlock();
   }
+  if (clock_is_set()) {
+    static uint32_t looked_ms;
+    if (now_ms - looked_ms >= 1000) {
+      looked_ms = now_ms;
+      const int hour = clock_now().tm_hour;
+      mood_player_late(&app.mood, hour >= 22 || hour < 6);
+    }
+  }
+#if LUCA_SELFTEST != 10
   settings_tick(&app.settings, now_ms);
+#endif
   night_tick(now_ms);
 #ifdef LUCA_SELFTEST
   selftest_tick(now_ms);

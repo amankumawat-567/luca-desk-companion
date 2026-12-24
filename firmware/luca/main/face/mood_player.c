@@ -25,10 +25,9 @@ static eye_params_t rest(void) {
 }
 
 static face_params_t both(eye_params_t e) {
-  face_params_t f;
+  face_params_t f = {0};
   f.l = e;
   f.r = e;
-  f.zzz = 0;
   return f;
 }
 
@@ -119,6 +118,139 @@ static face_params_t eval_sad(uint32_t u_ms) {
   return both(e);
 }
 
+// Waves for faces that may last for hours: whole numbers first, so they stay
+// smooth however long that is.
+static float wave(uint32_t t, uint32_t period) { return anim_wave((float)(t % period), (float)period); }
+
+// Annoyed: the lids drop flat, tipped inwards, with quick side looks.
+static face_params_t eval_annoyed(uint32_t u_ms) {
+  const float mad = anim_go((float)u_ms, 0, 220), u = (float)(u_ms % 5600);
+  const float dart = anim_hold(u, 1000, 1080, 1700, 1780) - anim_hold(u, 2100, 2180, 2900, 2980);
+  eye_params_t e = rest();
+  e.gx = 8.0f * dart;
+  e.gy = 1.5f * mad;
+  e.h *= 1.0f - 0.55f * anim_blink(u, 4300);
+  e.lid = 0.38f * mad;
+  e.slant = -0.22f * mad;
+  return both(e);
+}
+
+// Curious: one eye grows and looks, then the other.
+#define CURIOUS_MS 4500
+static face_params_t eval_curious(uint32_t u_ms) {
+  const float u = (float)(u_ms % CURIOUS_MS);
+  const float a = anim_hold(u, 100, 320, 2000, 2200), b = anim_hold(u, 2500, 2720, 4200, 4400);
+  eye_params_t e = rest();
+  e.gx = 9.0f * (b - a);
+  e.gy = -2.0f * (a + b);
+  face_params_t f = both(e);
+  const float kl = 1.0f + 0.12f * a - 0.16f * b, kr = 1.0f + 0.12f * b - 0.16f * a;
+  f.l.w *= kl;
+  f.l.h *= kl;
+  f.r.w *= kr;
+  f.r.h *= kr;
+  f.tilt = 8.0f * (b - a);
+  return f;
+}
+
+// Excited: a quick squash, then wide, with small fast hops.
+static face_params_t eval_excited(uint32_t u_ms) {
+  const float u = (float)u_ms;
+  const float squash = anim_hold(u, 0, 120, 160, 280), wide = anim_go(u, 200, 330);
+  const float hop = u < 280 ? 0.0f : fabsf(anim_wave((float)((u_ms - 280) % 460), 460.0f));
+  eye_params_t e = rest();
+  e.gy = 5.0f * squash - 6.0f * wide * hop;
+  e.w *= 1.0f + 0.1f * wide;
+  e.h *= (1.0f + 0.1f * wide) * (1.0f - 0.4f * squash);
+  face_params_t f = both(e);
+  f.perk = 0.5f * wide;
+  return f;
+}
+
+// Love: the eyes soften and lean together, pulse slowly, and wink once.
+#define LOVE_MS 4000
+static face_params_t eval_love(uint32_t u_ms) {
+  const float u = (float)u_ms;
+  const float soft = anim_go(u, 0, 500), pulse = soft * 0.05f * wave(u_ms, 1100);
+  const float wink = anim_hold(u, 2500, 2800, 2950, 3300);
+  eye_params_t e = rest();
+  e.gx = 2.0f * soft * wave(u_ms, 2600);
+  e.gy = soft;
+  e.cheek = 0.72f * soft;
+  // Towards happy's arcs, which look alike in every theme.
+  e.w = (s_w + (38.0f - s_w) * e.cheek) * (1.0f + 0.06f * soft + pulse);
+  e.h = (s_h + (40.0f - s_h) * e.cheek) * (1.0f + 0.06f * soft + pulse) * (1.0f - 0.45f * wink);
+  e.n = s_n + (2.2f - s_n) * e.cheek;
+  face_params_t f = both(e);
+  f.l.gx += 3.5f * soft;
+  f.r.gx -= 3.5f * soft;
+  return f;
+}
+
+// Vibing: happy arcs that bob on each beat and sway over two, with the ears
+// a little late.
+static face_params_t eval_vibing(float beats) {
+  const float pi = 3.14159265f;
+  const float now = fabsf(sinf(beats * pi)), late = fabsf(sinf((beats - 0.18f) * pi));
+  eye_params_t e = rest();
+  e.w = 38.0f;
+  e.h = 40.0f;
+  e.n = 2.2f;
+  e.cheek = 1.0f;
+  e.gx = 5.0f * sinf(beats * pi);
+  e.gy = 3.0f - 8.0f * now;
+  face_params_t f = both(e);
+  f.tilt = 12.0f * sinf((beats - 0.24f) * pi);
+  f.ear_gy = 8.0f * (now - late);
+  return f;
+}
+
+// The gaze while talking: idle's wander, but calmer.
+static eye_params_t attentive(uint32_t t, float much) {
+  eye_params_t e = rest();
+  e.gx = much * (3.0f * wave(t, 6100) + 2.0f * wave(t, 3700));
+  e.gy = much * 2.0f * wave(t, 4700);
+  return e;
+}
+static float now_and_then(uint32_t t) { return anim_blink((float)(t % 4100), 2600); }
+
+// Listening: ears high with tiny turns, eyes steady.
+static face_params_t eval_listening(uint32_t t) {
+  eye_params_t e = attentive(t, 0.5f);
+  e.w *= 1.04f;
+  e.h *= 1.04f * (1.0f - 0.9f * now_and_then(t));
+  face_params_t f = both(e);
+  f.perk = 1.0f;
+  f.tilt = 4.0f * wave(t, 2300);
+  return f;
+}
+
+// Thinking: looks up, and drifts slowly from side to side.
+static face_params_t eval_thinking(uint32_t t) {
+  eye_params_t e = rest();
+  e.gx = 8.0f * wave(t, 3400);
+  e.gy = -3.0f;
+  e.h *= 0.94f - 0.85f * now_and_then(t);
+  face_params_t f = both(e);
+  f.r.w *= 0.92f;
+  f.r.h *= 0.92f;
+  f.tilt = 6.0f * wave(t, 3400);
+  f.ear_gy = -5.0f;
+  return f;
+}
+
+// Speaking: the height follows the voice.
+static face_params_t eval_speaking(uint32_t t, float loud) {
+  eye_params_t e = attentive(t, 0.6f);
+  e.gy = -2.0f * loud;
+  e.w *= 1.02f;
+  e.h *= 1.02f * (0.9f + 0.2f * loud) * (1.0f - 0.9f * now_and_then(t));
+  e.cheek = 0.12f;
+  face_params_t f = both(e);
+  f.perk = 0.3f * loud;
+  return f;
+}
+
 static void idle_reset_timers(mood_player_t *mp, uint32_t now_ms) {
   mp->blinking = false;
   mp->glancing = false;
@@ -191,6 +323,7 @@ static uint32_t blend_ms_for(mood_t from, mood_t to) {
       default: return 300;
     }
   }
+  if (to == MOOD_VIBING || from == MOOD_VIBING) return 300;
   switch (to) {
     case MOOD_DROWSY: return 500;
     case MOOD_ASLEEP: return 300;
@@ -202,9 +335,11 @@ static uint32_t blend_ms_for(mood_t from, mood_t to) {
 
 // Leaving a reaction uses its own way-out time; entering one is quick, since
 // a touch or shake has to change the face within 100ms.
-static uint32_t layer_blend_ms(layer_t from, layer_t to) {
+static uint32_t layer_blend_ms(layer_t from, mood_t face, layer_t to) {
   if (to == LAYER_DIZZY) return 60;
-  if (to == LAYER_HAPPY) return 100;
+  if (to == LAYER_HAPPY) return from == LAYER_BACKGROUND && face == MOOD_ANNOYED ? 400 : 100;  // the lids melt
+  if (to == LAYER_REACTION) return 120;
+  if (to == LAYER_TALK || from == LAYER_TALK) return 200;
   return from == LAYER_HAPPY ? 160 : 200;
 }
 
@@ -221,7 +356,8 @@ static void set_background(mood_player_t *mp, mood_t mood, uint32_t now_ms) {
 }
 
 void mood_player_init(mood_player_t *mp, uint32_t now_ms) {
-  *mp = (mood_player_t){0};
+  *mp = (mood_player_t){.beat_ms = 500, .last_tick_ms = now_ms, .next_accent_at_ms = now_ms + 30000};
+  mood_model_init(&mp->feels, now_ms);
   set_background(mp, MOOD_IDLE, now_ms);
   mp->last_touched_ms = now_ms;
   mp->shown_layer = LAYER_BACKGROUND;
@@ -236,7 +372,7 @@ static void start_happy(mood_player_t *mp, uint32_t now_ms) {
 }
 
 void mood_player_press(mood_player_t *mp, uint32_t now_ms) {
-  if (mp->dizzy || mp->happy) return;
+  if (mp->dizzy || mp->happy || mp->reaction || mp->talk) return;
   start_happy(mp, now_ms);
   mp->happy_until_ms = now_ms + 1000;
   mp->pressing = true;
@@ -247,10 +383,10 @@ void mood_player_press_cancel(mood_player_t *mp) {
   mp->pressing = false;
 }
 
-mood_t mood_player_pat(mood_player_t *mp, uint32_t now_ms) {
+static mood_t cheer_up(mood_player_t *mp, uint32_t now_ms) {
   const mood_t was = mp->playing;
   mp->last_touched_ms = now_ms;
-  if (!mp->chosen && (mp->playing == MOOD_SAD || mp->playing == MOOD_DROWSY || mp->playing == MOOD_ASLEEP)) {
+  if (!mp->chosen && (mp->playing == MOOD_SAD || mp->playing == MOOD_DROWSY || mp->playing == MOOD_ASLEEP || mp->playing == MOOD_ANNOYED)) {
     set_background(mp, MOOD_IDLE, now_ms);
   }
   if (mp->dizzy) return was;  // dizzy outranks happy
@@ -266,9 +402,63 @@ mood_t mood_player_pat(mood_player_t *mp, uint32_t now_ms) {
   return was;
 }
 
+mood_t mood_player_pat(mood_player_t *mp, uint32_t now_ms) {
+  mood_model_feel(&mp->feels, FEEL_PAT, now_ms);
+  const mood_t was = cheer_up(mp, now_ms);
+  mp->pats[mp->pat_count++ % 4] = now_ms;
+  if (was == MOOD_ANNOYED) mp->pat_count = 0;  // making up comes first
+  if (mp->dizzy || mp->pat_count < 4 || now_ms - mp->pats[mp->pat_count % 4] > 5000) return was;
+  mp->pat_count = 0;
+  mood_player_react(mp, MOOD_LOVE, LOVE_MS, now_ms);
+  return MOOD_LOVE;
+}
+
+void mood_player_react(mood_player_t *mp, mood_t face, uint32_t ms, uint32_t now_ms) {
+  if (mp->reaction == face && mp->shown_layer == LAYER_REACTION) start_blend(mp, now_ms, 120);  // over again
+  mp->reaction = face;
+  mp->reaction_t0_ms = now_ms;
+  mp->reaction_ms = ms;
+  mp->last_touched_ms = now_ms;
+}
+
+bool mood_player_is_reacting(const mood_player_t *mp, uint32_t now_ms) {
+  return mp->reaction && now_ms - mp->reaction_t0_ms < mp->reaction_ms;
+}
+
+void mood_player_talk(mood_player_t *mp, mood_t face, uint32_t now_ms) {
+  mp->last_touched_ms = now_ms;
+  if (face == mp->talk) return;
+  mp->talk = face;
+  mp->talk_t0_ms = now_ms;
+  mp->voice = 0;
+}
+
+void mood_player_voice(mood_player_t *mp, float loudness) { mp->voice = fminf(fmaxf(loudness, 0), 1); }
+
+void mood_player_music(mood_player_t *mp, bool on, uint32_t now_ms) {
+  if (on == mp->music) return;
+  mp->music = on;
+  mp->music_t0_ms = now_ms;
+  if (!on) return;
+  mood_model_feel(&mp->feels, FEEL_SONG, now_ms);
+  mp->beats = 0;
+  mood_player_react(mp, MOOD_CURIOUS, 1500, now_ms);
+}
+
+void mood_player_beat(mood_player_t *mp, float beat_ms) {
+  if (beat_ms >= 200 && beat_ms <= 2000) mp->beat_ms = beat_ms;
+}
+
+void mood_player_goal(mood_player_t *mp, uint32_t now_ms) {
+  mood_model_feel(&mp->feels, FEEL_GOAL, now_ms);
+  mood_player_react(mp, MOOD_EXCITED, 3000, now_ms);
+}
+
+void mood_player_late(mood_player_t *mp, bool late) { mp->feels.late = late; }
+
 void mood_player_name(mood_player_t *mp, uint32_t now_ms) {
   const bool was_happy = mp->happy;
-  mood_player_pat(mp, now_ms);
+  cheer_up(mp, now_ms);
   if (!mp->happy || mp->looking_up) return;
   // The ears spring up first; the eyes turn happy a third of a second later.
   if (!was_happy) mp->happy_t0_ms = now_ms - 70;
@@ -279,6 +469,9 @@ void mood_player_name(mood_player_t *mp, uint32_t now_ms) {
 
 void mood_player_shake(mood_player_t *mp, uint32_t now_ms) {
   mp->last_touched_ms = now_ms;
+  mood_model_feel(&mp->feels, FEEL_SHAKE, now_ms);
+  mp->reaction = MOOD_IDLE;
+  mp->pat_count = 0;
   // Nobody sleeps through a shake. Sad is left alone: only a pat consoles it.
   if (!mp->chosen && (mp->playing == MOOD_DROWSY || mp->playing == MOOD_ASLEEP)) set_background(mp, MOOD_IDLE, now_ms);
   mp->happy = mp->pressing = false;
@@ -299,15 +492,33 @@ void mood_player_shake(mood_player_t *mp, uint32_t now_ms) {
 #endif
 
 // Background mood: left alone for 10 minutes Luca falls asleep and stays that
-// way until touched or shaken; otherwise the random scheduler decides.
+// // way until touched or shaken; otherwise how it feels decides.
 static void background_tick(mood_player_t *mp, uint32_t now_ms) {
+  const mood_zone_t was = mp->feels.zone;
+  mood_model_tick(&mp->feels, now_ms);
+  if (mp->music || mp->talk) mp->last_touched_ms = now_ms;  // not alone
   if (mp->chosen) return;  // holds until Auto is picked
   if (mood_player_left_alone(mp, now_ms)) {
     if (mp->playing != MOOD_ASLEEP) set_background(mp, MOOD_ASLEEP, now_ms);
-  } else if (mood_scheduler_tick(&mp->scheduler, now_ms)) {
+    return;
+  }
+  // A new feeling shows at once; one touch may have changed it since last time.
+  if (mp->feels.zone != mp->zone_shown || mp->feels.zone != was) {
+    mp->zone_shown = mp->feels.zone;
+    if (!mood_chance(mp->feels.zone, mood_model_sleepy(&mp->feels), mp->playing)) mp->scheduler.next_roll_at_ms = now_ms;
+  }
+  if (mood_scheduler_tick(&mp->scheduler, mp->feels.zone, mood_model_sleepy(&mp->feels), now_ms)) {
     mp->playing = mp->scheduler.mood;
     mp->mood_t0_ms = now_ms;
   }
+  // Now and then a passing look or a hop, over plain idle.
+  if ((int32_t)(now_ms - mp->next_accent_at_ms) < 0) return;
+  const bool lively = mp->feels.zone == ZONE_LIVELY;
+  mp->next_accent_at_ms = now_ms + (lively ? 12000 + (uint32_t)(rand() % 18001) : 40000 + (uint32_t)(rand() % 60001));
+  if (mp->playing != MOOD_IDLE || mp->shown_layer != LAYER_BACKGROUND || mp->music || mood_model_sleepy(&mp->feels)) return;
+  const uint32_t touched = mp->last_touched_ms;
+  mood_player_react(mp, lively ? MOOD_EXCITED : MOOD_CURIOUS, lively ? 2200 : CURIOUS_MS, now_ms);
+  mp->last_touched_ms = touched;  // that was not company
 }
 
 void mood_player_choose(mood_player_t *mp, mood_t mood, uint32_t now_ms) {
@@ -369,26 +580,63 @@ static layer_t top_layer(mood_player_t *mp, uint32_t now_ms) {
   if (mp->dizzy && now_ms - mp->dizzy_t0_ms >= mp->dizzy_spin_ms + DIZZY_END_MS) mp->dizzy = false;
   if (mp->happy && (int32_t)(now_ms - mp->happy_until_ms) >= 0) mp->happy = false;
   if (!mp->happy) mp->looking_up = false;
+  if (mp->reaction && now_ms - mp->reaction_t0_ms >= mp->reaction_ms) mp->reaction = MOOD_IDLE;
   if (mp->dizzy) return LAYER_DIZZY;
+  if (mp->talk) return LAYER_TALK;
+  if (mp->reaction) return LAYER_REACTION;
   if (mp->happy) return LAYER_HAPPY;
   return LAYER_BACKGROUND;
 }
 
+// One face, `u` ms after it began.
+static face_params_t eval(mood_player_t *mp, mood_t mood, uint32_t u, uint32_t now_ms) {
+  switch (mood) {
+    case MOOD_DROWSY: return eval_drowsy(now_ms, u);
+    case MOOD_ASLEEP: return eval_asleep(now_ms);
+    case MOOD_HAPPY: return eval_happy(u + HAPPY_LEAD_MS);
+    case MOOD_SAD: return eval_sad(u);
+    case MOOD_ANNOYED: return eval_annoyed(u);
+    case MOOD_CURIOUS: return eval_curious(u);
+    case MOOD_EXCITED: return eval_excited(u);
+    case MOOD_LOVE: return eval_love(u);
+    case MOOD_VIBING: return eval_vibing(mp->beats);
+    case MOOD_LISTENING: return eval_listening(now_ms);
+    case MOOD_THINKING: return eval_thinking(now_ms);
+    case MOOD_SPEAKING: return eval_speaking(now_ms, mp->loudness);
+    default: return eval_idle(mp, now_ms);
+  }
+}
+
 face_params_t mood_player_tick(mood_player_t *mp, uint32_t now_ms) {
   background_tick(mp, now_ms);
-  layer_t layer = top_layer(mp, now_ms);
+  const float took_ms = (float)(now_ms - mp->last_tick_ms);
+  mp->last_tick_ms = now_ms;
+  mp->beats = fmodf(mp->beats + took_ms / mp->beat_ms, 2.0f);
+  mp->loudness += (mp->voice - mp->loudness) * (1.0f - expf(-took_ms / 45.0f));
 
-  bool layer_changed = layer != mp->shown_layer;
-  bool mood_changed = layer == LAYER_BACKGROUND && mp->playing != mp->shown_mood;
-  if (layer_changed || mood_changed) {
+  const layer_t layer = top_layer(mp, now_ms);
+  mood_t face = mp->playing;
+  uint32_t t0_ms = mp->mood_t0_ms;
+  if (layer == LAYER_TALK) {
+    face = mp->talk;
+    t0_ms = mp->talk_t0_ms;
+  } else if (layer == LAYER_REACTION) {
+    face = mp->reaction;
+    t0_ms = mp->reaction_t0_ms;
+  } else if (layer == LAYER_BACKGROUND && mp->music) {
+    face = MOOD_VIBING;
+  }
+
+  const bool layer_changed = layer != mp->shown_layer;
+  const bool has_faces = layer != LAYER_DIZZY && layer != LAYER_HAPPY;
+  if (layer_changed || (has_faces && face != mp->shown_mood)) {
     start_blend(mp, now_ms,
-                layer_changed ? layer_blend_ms(mp->shown_layer, layer) : blend_ms_for(mp->shown_mood, mp->playing));
-    if (layer == LAYER_BACKGROUND && mp->playing == MOOD_IDLE) idle_reset_timers(mp, now_ms);
+                layer_changed ? layer_blend_ms(mp->shown_layer, mp->shown_mood, layer) : blend_ms_for(mp->shown_mood, face));
+    if (layer == LAYER_BACKGROUND && face == MOOD_IDLE) idle_reset_timers(mp, now_ms);
     mp->shown_layer = layer;
   }
-  if (layer == LAYER_BACKGROUND) mp->shown_mood = mp->playing;
+  if (has_faces) mp->shown_mood = face;
 
-  uint32_t u = now_ms - mp->mood_t0_ms;
   face_params_t target;
   if (layer == LAYER_DIZZY) {
     target = eval_dizzy(now_ms - mp->dizzy_t0_ms, mp->dizzy_spin_ms);
@@ -400,16 +648,10 @@ face_params_t mood_player_tick(mood_player_t *mp, uint32_t now_ms) {
       target.r.gy -= up;
     }
   } else {
-    switch (mp->playing) {
-      case MOOD_DROWSY: target = eval_drowsy(now_ms, u); break;
-      case MOOD_ASLEEP: target = eval_asleep(now_ms); break;
-      case MOOD_HAPPY: target = eval_happy(u + HAPPY_LEAD_MS); break;
-      case MOOD_SAD: target = eval_sad(u); break;
-      default: target = eval_idle(mp, now_ms); break;
-    }
+    target = eval(mp, face, now_ms - t0_ms, now_ms);
   }
 
-  uint32_t b = now_ms - mp->blend_t0_ms;
+  const uint32_t b = now_ms - mp->blend_t0_ms;
   if (b < mp->blend_ms) {
     target = face_params_lerp(mp->blend_from, target, anim_ease01((float)b / (float)mp->blend_ms));
   }

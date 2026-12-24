@@ -168,7 +168,7 @@ flowchart TD
 
 ### 3.1 Frontend: Luca, the device
 
-**Built:** face, touch, sounds, themes, clock, alarms, focus timer, stopwatch, dice, Wi-Fi setup, wake word. **Planned:** mood model, talking, music.
+**Built:** face, touch, sounds, themes, clock, alarms, focus timer, stopwatch, dice and coin, mood model, quiet mode, Wi-Fi setup, wake word. **Planned:** talking, music.
 
 **Technologies:** C, ESP-IDF 5.5, FreeRTOS, LVGL 9.4, TensorFlow Lite Micro. **Deployment:** flashed over USB. One 4 MB app partition of 16 MB flash; no over-the-air updates yet.
 
@@ -184,8 +184,8 @@ flowchart TD
 | 2 | Settings, timer alert | Built |
 | 3 | A question that needs your yes | Planned |
 | 4 | Dizzy | Built |
-| 5 | Listening, thinking, speaking | Planned |
-| 6 | Happy, love, excited | Happy built |
+| 5 | Listening, thinking, speaking | Faces built; talking planned |
+| 6 | Happy, love, excited, and other short reactions | Built |
 | 7 | The page you are on, and the resting mood | Built |
 
 **New modules**
@@ -194,7 +194,7 @@ flowchart TD
 | --- | --- |
 | `time/alarm.c` | Built. Up to 5 alarms; which rings next, snooze, missed. Pure logic, tested on a computer. `app/alarm_pages.c` saves them in NVS and rings |
 | `time/stopwatch.c` | Built. Counts from the clock it is given, like the focus timer |
-| `face/mood_model.c` | Energy and happiness, 0 to 100. Replaces the random choice in `mood_scheduler.c` |
+| `face/mood_model.c` | Built. Energy and happiness, 0 to 100, drifting back to rest by half every 30 minutes. They put Luca in one of four zones: content, lively, annoyed or low. `mood_scheduler.c` then picks at random among the moods that fit the zone |
 | `link/link.c` | The socket: connect, sign in, reconnect, send and receive |
 | `voice/talk.c` | One conversation: record, send, play, and the 8 s wait |
 | `sound/music.c` | Built. Plays one audio link with Espressif's ESP Player |

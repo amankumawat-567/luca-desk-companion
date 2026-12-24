@@ -20,7 +20,8 @@ ui/        Text, settings pages, colours and fonts.
 | To change | Look in |
 | --- | --- |
 | How a mood looks or moves | `face/mood_player.c`: one `eval_…()` function per mood |
-| How often each mood comes up | `face/mood_scheduler.c` |
+| What makes Luca happy, annoyed or tired | `face/mood_model.c` |
+| Which moods come up, and how often, for how it feels | `face/mood_scheduler.c` |
 | A colour, or a theme | `ui/theme.h` |
 | A sound | `sound/luca_sounds.h` |
 | What a tap or swipe does | `app_frame()` in `app/app.c`, then the page it belongs to |

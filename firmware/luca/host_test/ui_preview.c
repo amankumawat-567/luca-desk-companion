@@ -185,5 +185,42 @@ int main(int argc, char **argv) {
     char name[24]; snprintf(name, sizeof name, "z_%d_clock", i); save(dir, name);
     ui_clock_show(NULL, false, false);
   }
+  // The new faces, a few moments of each.
+  zzz_update(0, 0);
+  static const char *const N[] = {"annoyed", "curious", "excited", "love", "vibing", "listening", "thinking", "speaking"};
+  for (int k = 0; k < 8; k++) for (int i = 0; i < THEME_COUNT; i++) {
+    const theme_t *th = &THEMES[i];
+    mood_player_set_shape(th->w, th->h, th->n);
+    eye_set_color(&l, th->eye); eye_set_color(&r, th->eye);
+    ears_set_theme(th->ears, COLOR_BG, th->eye, th->ear_inside);
+    static mood_player_t mp;
+    mood_player_init(&mp, 0);
+    if (k == 0) mood_player_choose(&mp, MOOD_ANNOYED, 0);
+    else if (k < 4) mood_player_react(&mp, (mood_t)(MOOD_CURIOUS + k - 1), 9000, 0);
+    else if (k == 4) { mood_player_music(&mp, true, 0); mp.reaction = MOOD_IDLE; }
+    else mood_player_talk(&mp, (mood_t)(MOOD_LISTENING + k - 5), 0);
+    mood_player_voice(&mp, 0.9f);
+    static const int AT[8] = {1400, 1000, 420, 1700, 740, 500, 800, 900};
+    for (int u = 0; u <= AT[k]; u += 20) f = mood_player_tick(&mp, u);
+    const int cy = 120 + th->ear_room;
+    eye_place(&l, 96, cy, 2); eye_place(&r, 200, cy, 2);
+    eye_set_params(&l, &f.l); eye_set_params(&r, &f.r);
+    ears_pose_t e = ears_on_face(th->ears, 148, cy, 52, th->h * 2, &f, 1, -1, 1000);
+    ears_show(&e, false);
+    char name[32]; snprintf(name, sizeof name, "n_%d_%s", i, N[k]); save(dir, name);
+  }
+  ears_show(NULL, false); eye_show(&r, false); eye_set_color(&l, THEMES[0].eye); eye_place(&l, 148, 98, 2);
+  for (int i = 0; i < 4; i++) {
+    die_t c = coin_pose(500, i == 3 ? 130 : 2000, i == 0 ? 0 : i);
+    if (i == 3) c = coin_pose(500, 60, 1);
+    eye_set_die(&l, &c);
+    ui_dice_corner(2); ui_coin_show(i == 0 ? DICE_UI_WAITING : (i == 3 ? DICE_UI_ROLLING : DICE_UI_LANDED), i == 1);
+    char name[16]; snprintf(name, sizeof name, "n_coin%d", i); save(dir, name);
+  }
+  ui_coin_show(DICE_UI_NONE, false); ui_dice_corner(1); eye_show(&r, true); eye_place(&l, 94, 98, 2); eye_place(&r, 202, 98, 2);
+  die_t a = dice_pose(0, 90, 2000, 3), b = dice_pose(1, 90, 2000, 5);
+  eye_set_die(&l, &a); eye_set_die(&r, &b); ui_dice_show(DICE_UI_LANDED, 8); save(dir, "n_dice");
+  ui_dice_show(DICE_UI_NONE, 0); ui_dice_corner(0); eye_show(&l, false); eye_show(&r, false);
+  ui_settings_show(SET_QUIET, &s, true); ui_quiet_set(true); save(dir, "n_quiet");
   return 0;
 }

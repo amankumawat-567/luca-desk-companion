@@ -18,6 +18,7 @@ typedef struct {
   uint8_t focus_min;   // 5..90, in steps of 5
   uint8_t break_min;   // 1..30
   uint8_t listen;      // 1: listens for its name
+  uint8_t quiet;       // 1: only alarms make a sound
 } settings_t;
 
 // Loads what was saved, or defaults. NVS must be initialised.

@@ -104,6 +104,12 @@ void settings_touch(bool touched, int x, gesture_type_t g, uint32_t now_ms) {
     sound_play(&SND_TAP);
   }
 
+  if (app.set_page == SET_QUIET && g == GESTURE_TAP) {
+    app.settings.quiet = !app.settings.quiet;
+    speaker_set_quiet(app.settings.quiet);
+    sound_play(&SND_TAP);
+  }
+
   if (app.set_page == SET_WIFI) {
     wifi_time_state_t w = wifi_time_status().state;
     if (w == WIFI_TIME_SETUP || w == WIFI_TIME_JOINING) {

@@ -27,8 +27,9 @@ run stopwatch_test time/stopwatch.c
 run gesture_test input/gesture.c
 run power_button_test
 run shake_detector_test input/shake_detector.c
+run mood_model_test face/mood_model.c
 run mood_scheduler_test face/mood_scheduler.c
-run mood_player_test face/mood_player.c face/mood_scheduler.c face/anim_timeline.c
+run mood_player_test face/mood_player.c face/mood_scheduler.c face/mood_model.c face/anim_timeline.c
 run sound_synth_test sound/sound_synth.c
 run resample_test sound/resample.c
 run mixer_test sound/mixer.c sound/resample.c

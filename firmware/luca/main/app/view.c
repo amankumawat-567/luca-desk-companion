@@ -98,7 +98,7 @@ static void draw_ears(view_t view, const face_params_t *f, uint32_t now_ms) {
   static uint32_t was_ms;
   const float step = (float)(now_ms - was_ms) / EARS_MOVE_MS;
   was_ms = now_ms;
-  out = voice_state() == VOICE_LISTENING ? fminf(out + step, 1) : fmaxf(out - step, 0);
+  out = voice_state() == VOICE_LISTENING || app.mood.talk ? fminf(out + step, 1) : fmaxf(out - step, 0);
   const float eased = anim_ease01(out);
 
   const theme_t *t = &THEMES[app.settings.theme];
@@ -125,7 +125,8 @@ void view_draw(uint32_t now_ms) {
   const view_t view = view_current();
   face_params_t f = app.mood.current;
   if (view == VIEW_THEME) f = mood_player_idle(&app.mood, now_ms);
-  if (view == VIEW_ALERT) f = alert_pose((now_ms - app.alert_t0_ms) % ALERT_CYCLE_MS);
+  // A finished focus is first of all good news.
+  if (view == VIEW_ALERT && !(app.alert == TIMER_FOCUS && mood_player_is_reacting(&app.mood, now_ms))) f = alert_pose((now_ms - app.alert_t0_ms) % ALERT_CYCLE_MS);
   if (view == VIEW_RINGING) f = alert_pose(now_ms % ALERT_CYCLE_MS);
   if (view == VIEW_TIMER) {
     float fill = 1.0f - timer_left(now_ms);  // a break fills them back up
@@ -167,8 +168,16 @@ void view_draw(uint32_t now_ms) {
   const bool missed = view == VIEW_FACE && app.alarm.missed;
   ui_alarm_note(view == VIEW_RINGING ? ALARM_NOTE_RINGING : (missed ? ALARM_NOTE_MISSED : ALARM_NOTE_NONE), &app.alarm.what);
   ui_stopwatch(view == VIEW_STOPWATCH ? app_stopwatch_ms() : -1, app.stopwatch.running);
+  if (app.set_page == SET_QUIET) ui_quiet_set(app.settings.quiet);
   draw_ears(view, &f, now_ms);
-  if (view == VIEW_DICE) {
+  ui_dice_corner(view != VIEW_DICE ? 0 : (app.coin ? 2 : 1));
+  if (view == VIEW_DICE && app.coin) {
+    const uint32_t age = now_ms - app.coin_t0_ms;
+    const die_t c = coin_pose(now_ms, age, app.coin_side);
+    eye_set_die(&s_eye_l, &c);
+    ui_coin_show(!app.coin_side ? DICE_UI_WAITING : (age < DICE_ROLL_MS ? DICE_UI_ROLLING : DICE_UI_LANDED),
+                 app.coin_side == COIN_HEADS);
+  } else if (view == VIEW_DICE) {
     const uint32_t age = now_ms - app.dice_t0_ms;
     die_t a = dice_pose(0, now_ms, age, app.dice[0]), b = dice_pose(1, now_ms, age, app.dice[1]);
     eye_set_die(&s_eye_l, &a);
@@ -201,11 +210,12 @@ void view_show(uint32_t now_ms) {
   gesture_consume(&app.gesture);  // a finger already down belongs to the screen it landed on
   if (!lvgl_port_lock(0)) return;
   view_draw(now_ms);
+  const bool coin = view == VIEW_DICE && app.coin;
   const int u = PLACE[view].u, cy = view == VIEW_FACE ? s_face_cy : PLACE[view].cy;
-  eye_place(&s_eye_l, FACE_CX - u, cy, PLACE[view].scale);
+  eye_place(&s_eye_l, coin ? FACE_CX : FACE_CX - u, cy, PLACE[view].scale);
   eye_place(&s_eye_r, FACE_CX + u, cy, PLACE[view].scale);
   eye_show(&s_eye_l, PLACE[view].eyes);
-  eye_show(&s_eye_r, PLACE[view].eyes);
+  eye_show(&s_eye_r, PLACE[view].eyes && !coin);
   if (view == VIEW_TIMER) {
     eye_place(&s_ghost_l, FACE_CX - u, cy, PLACE[view].scale);
     eye_place(&s_ghost_r, FACE_CX + u, cy, PLACE[view].scale);
@@ -215,7 +225,8 @@ void view_show(uint32_t now_ms) {
   eye_show(&s_ghost_l, view == VIEW_TIMER);
   eye_show(&s_ghost_r, view == VIEW_TIMER);
   if (view != VIEW_CLOCK) ui_clock_show(NULL, false, false);
-  if (view != VIEW_DICE) ui_dice_show(DICE_UI_NONE, 0);
+  if (view != VIEW_DICE || coin) ui_dice_show(DICE_UI_NONE, 0);
+  if (!coin) ui_coin_show(DICE_UI_NONE, false);
   static const char *const OVER[] = {[TIMER_FOCUS] = "Time for a break", [TIMER_BREAK] = "Break is over", [TIMER_PLAIN] = "Time is up"};
   ui_message_show(view == VIEW_ALERT ? OVER[app.alert] : NULL);
   ui_settings_show(app.alert || alarm_is_ringing() ? SET_NONE : app.set_page, &app.settings, board_on_computer());

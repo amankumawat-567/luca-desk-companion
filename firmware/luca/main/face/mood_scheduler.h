@@ -1,10 +1,10 @@
-// Luca — picks the background mood at random: idle 60%, drowsy 15%, happy 10%,
-// sad 10%, asleep 5%, changing every 20 to 60s. Pure logic; tested by
-// host_test/mood_scheduler_test.c.
+// Luca — picks the resting mood: every 20 to 60s one of those that suit how it
+// feels (mood_model.h). Pure logic; tested by host_test/mood_scheduler_test.c.
 #pragma once
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "face/mood_model.h"
 
 typedef enum {
   MOOD_IDLE = 0,
@@ -12,8 +12,19 @@ typedef enum {
   MOOD_HAPPY,
   MOOD_SAD,
   MOOD_ASLEEP,
+  // Settings store moods by number: add new ones at the end only.
+  MOOD_ANNOYED,
+  MOOD_CURIOUS,
+  MOOD_EXCITED,
+  MOOD_LOVE,
+  MOOD_VIBING,
+  MOOD_LISTENING,
+  MOOD_THINKING,
+  MOOD_SPEAKING,
   MOOD_COUNT,
 } mood_t;
+
+#define MOOD_LAST_TO_CHOOSE MOOD_ASLEEP  // the settings page offers those up to here
 
 typedef struct {
   mood_t mood;
@@ -22,13 +33,14 @@ typedef struct {
 
 void mood_scheduler_init(mood_scheduler_t *s, uint32_t now_ms);
 
-// Call every tick. Rolls a new weighted-random mood once now_ms reaches the
-// scheduled time, and reschedules the next roll 20-60s out. Returns true
-// only when the rolled mood actually differs from the previous one — a
-// same-mood reroll is a no-op for the caller.
-// Sad always leaves within 30s: its hold is capped, and it can't roll twice
-// in a row.
-bool mood_scheduler_tick(mood_scheduler_t *s, uint32_t now_ms);
+// The chance of each resting mood, in percent.
+int mood_chance(mood_zone_t zone, bool sleepy, mood_t mood);
 
-// Switches to `mood` now and schedules a fresh roll 20-60s out.
+// Call every tick. Picks again once now_ms reaches the scheduled time. Returns
+// true only when the mood actually differs from the previous one.
+// Sad always leaves within 30s: its hold is capped, and it can't be picked
+// twice in a row.
+bool mood_scheduler_tick(mood_scheduler_t *s, mood_zone_t zone, bool sleepy, uint32_t now_ms);
+
+// Switches to `mood` now and picks again 20-60s later.
 void mood_scheduler_set(mood_scheduler_t *s, mood_t mood, uint32_t now_ms);

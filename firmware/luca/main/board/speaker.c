@@ -33,6 +33,8 @@ static volatile uint32_t s_gaps;
 static volatile TickType_t s_music_since;
 
 void speaker_set_volume(int volume) { s_volume = volume; }
+static volatile bool s_quiet;
+void speaker_set_quiet(bool quiet) { s_quiet = quiet; }
 bool speaker_playing(void) { return s_sound_playing; }
 
 static bool es8311_init(void) {
@@ -69,7 +71,7 @@ static bool audio_init(void) {
 }
 
 void sound_play(const luca_sound_t *snd) {
-  if (s_volume > 0) sound_play_at(snd, 0);
+  if (s_volume > 0 && !s_quiet) sound_play_at(snd, 0);
 }
 
 void sound_play_at(const luca_sound_t *snd, float loudness) {

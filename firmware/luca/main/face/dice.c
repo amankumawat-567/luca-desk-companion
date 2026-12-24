@@ -18,10 +18,25 @@ die_t dice_pose(int i, uint32_t now_ms, uint32_t age_ms, int result) {
   return d;
 }
 
-// Colours one pixel of a superellipse with n = 4, like the eyes. True if it's
-// in the solid part.
-static inline bool edge(float X, float Y, float a, float inner, uint8_t *px) {
-  const float X2 = X * X, Y2 = Y * Y, q = X2 * X2 + Y2 * Y2;
+die_t coin_pose(uint32_t now_ms, uint32_t age_ms, int side) {
+  die_t d = {.open = 1.0f, .face = side ? side : COIN_HEADS, .coin = true};
+  if (!side || age_ms >= DICE_ROLL_MS) {
+    if (!side) d.open = 1.0f - 0.9f * anim_blink((float)(now_ms % 4200), 1300.0f);
+    return d;
+  }
+  // Three whole turns, slowing down, so it ends the right way up.
+  const float u = (float)age_ms / DICE_ROLL_MS, turns = 3.0f * (1.0f - (1.0f - u) * (1.0f - u));
+  const float c = cosf(turns * 2.0f * 3.14159265f);
+  d.open = fmaxf(fabsf(c), 0.06f);
+  if (c < 0) d.face = side == COIN_HEADS ? COIN_TAILS : COIN_HEADS;
+  d.dy = -14.0f * sinf(u * 3.14159265f);
+  return d;
+}
+
+// Colours one pixel of a superellipse with n = 4, like the eyes, or of a
+// circle. True if it's in the solid part.
+static inline bool edge(float X, float Y, float a, float inner, bool round, uint8_t *px) {
+  const float X2 = X * X, Y2 = Y * Y, q = round ? (X2 + Y2) * (X2 + Y2) : X2 * X2 + Y2 * Y2;
   if (q <= inner) return true;
   const float a1 = a + 0.5f;
   if (q < a1 * a1 * a1 * a1) *px = (uint8_t)(fminf(a1 - sqrtf(sqrtf(q)), 1.0f) * 255.0f);
@@ -50,19 +65,32 @@ void dice_draw(const mask_t *m, const die_t *d, float cx, float cy) {
     // working out. From the left up to the solid part, then from the right.
     int left = x0;
     for (; left <= x1; left++, X += dX, Y += dY) {
-      if (edge(X, Y, a, inner, &line[left])) break;
+      if (edge(X, Y, a, inner, d->coin, &line[left])) break;
     }
     if (left > x1) continue;
     X += dX * (float)(x1 - left);
     Y += dY * (float)(x1 - left);
     int right = x1;
     for (; right > left; right--, X -= dX, Y -= dY) {
-      if (edge(X, Y, a, inner, &line[right])) break;
+      if (edge(X, Y, a, inner, d->coin, &line[right])) break;
     }
     memset(line + left, 255, (size_t)(right - left + 1));
   }
 
   // Which of the nine places have a pip, for each face: rows top to bottom.
+  if (d->coin) {
+    // Drawn on the coin, so they squash with it.
+    static const float HEADS[][3] = {{-15, -4, 8}, {15, -4, 8}, {-12, 14, 3.5f}, {-8, 17, 3.5f},
+                                      {-4, 18.5f, 3.5f}, {0, 19, 3.5f}, {4, 18.5f, 3.5f}, {8, 17, 3.5f}, {12, 14, 3.5f}};
+    static const float TAILS[][3] = {{0, 0, 7}, {0, -22, 5}, {19, -11, 5}, {19, 11, 5}, {0, 22, 5}, {-19, 11, 5}, {-19, -11, 5}};
+    if (d->open < 0.35f) return;  // nearly edge on
+    const bool heads = d->face == COIN_HEADS;
+    for (int k = 0; k < (heads ? 9 : 7); k++) {
+      const float *p = heads ? HEADS[k] : TAILS[k];
+      mask_cut_dab(m, cx + p[0], cy + p[1] * d->open, p[2] * (0.4f + 0.6f * d->open));
+    }
+    return;
+  }
   static const uint16_t PIPS[7] = {0, 0x010, 0x101, 0x111, 0x145, 0x155, 0x16d};
   if (d->face < 1 || d->face > 6) return;
   for (int k = 0; k < 9; k++) {

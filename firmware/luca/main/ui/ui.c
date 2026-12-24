@@ -56,11 +56,16 @@ static lv_obj_t *s_volume, *s_steps[VOLUME_MAX];
 static lv_obj_t *s_message, *s_bar;
 static lv_obj_t *s_timer, *s_timer_text, *s_timer_digits, *s_timer_tag, *s_timer_adjust, *s_timer_paused;
 static uint32_t s_eye_color;
-static lv_obj_t *s_dice_hint, *s_dice_total;
+static lv_obj_t *s_coin_text, *s_dice_hint, *s_dice_total;
 static lv_obj_t *s_clock, *s_clock_time, *s_clock_date;
 static lv_obj_t *s_set_hhmm, *s_set_day, *s_set_month, *s_set_year;
 
-static lv_obj_t *s_switch, *s_knob, *s_voice_state;
+typedef struct {
+  lv_obj_t *track, *knob;
+} switch_t;
+static switch_t s_voice, s_quiet;
+static lv_obj_t *s_voice_state, *s_quiet_state;
+static lv_obj_t *s_corner, *s_corner_dot[2];
 
 static lv_obj_t *s_wifi_line[3], *s_wifi_setup, *s_wifi_qr, *s_wifi_password;
 
@@ -267,10 +272,39 @@ void ui_wifi_set(const wifi_time_status_t *w) {
 #define SWITCH_H 40
 #define KNOB 30
 
+static switch_t create_switch(lv_obj_t *page) {
+  switch_t s = {.track = box(page, SLIDER_X + SLIDER_W - SWITCH_W, 52, SWITCH_W, SWITCH_H, SWITCH_H / 2)};
+  s.knob = box(s.track, 0, (SWITCH_H - KNOB) / 2, KNOB, KNOB, KNOB / 2);
+  return s;
+}
+
+static void flip(const switch_t *s, bool on) {
+  paint(s->track, on ? s_eye_color : COLOR_TRACK);
+  paint(s->knob, on ? COLOR_BG : COLOR_TEXT_QUIET);
+  lv_obj_set_x(s->knob, on ? SWITCH_W - KNOB - 5 : 5);
+}
+
+static void create_quiet(lv_obj_t *page) {
+  text(page, SLIDER_X, 80, LV_TEXT_ALIGN_LEFT, "Quiet");
+  s_quiet = create_switch(page);
+  s_quiet_state = text(page, SLIDER_X, 128, LV_TEXT_ALIGN_LEFT, "");
+  lv_obj_t *l = text(page, SLIDER_X, 176, LV_TEXT_ALIGN_LEFT, "Alarms still ring");
+  lv_obj_set_style_text_color(l, lv_color_hex(COLOR_TEXT_QUIET), 0);
+}
+
+void ui_quiet_set(bool on) {
+  static int was = -1;
+  static uint32_t was_color;
+  if (on == was && s_eye_color == was_color) return;
+  was = on;
+  was_color = s_eye_color;
+  flip(&s_quiet, on);
+  lv_label_set_text(s_quiet_state, on ? "No other sounds" : "Off");
+}
+
 static void create_voice(lv_obj_t *page) {
   text(page, SLIDER_X, 80, LV_TEXT_ALIGN_LEFT, WAKE_WORD_PHRASE);
-  s_switch = box(page, SLIDER_X + SLIDER_W - SWITCH_W, 52, SWITCH_W, SWITCH_H, SWITCH_H / 2);
-  s_knob = box(s_switch, 0, (SWITCH_H - KNOB) / 2, KNOB, KNOB, KNOB / 2);
+  s_voice = create_switch(page);
   s_voice_state = text(page, SLIDER_X, 128, LV_TEXT_ALIGN_LEFT, "");
   lv_obj_t *power = text(page, SLIDER_X, 176, LV_TEXT_ALIGN_LEFT, "Works best\nplugged in");
   lv_obj_set_style_text_color(power, lv_color_hex(COLOR_TEXT_QUIET), 0);
@@ -288,9 +322,7 @@ void ui_voice_set(bool on, voice_ui_t state) {
   if (now == was && s_eye_color == was_color) return;
   was = now;
   was_color = s_eye_color;
-  paint(s_switch, on ? s_eye_color : COLOR_TRACK);
-  paint(s_knob, on ? COLOR_BG : COLOR_TEXT_QUIET);
-  lv_obj_set_x(s_knob, on ? SWITCH_W - KNOB - 5 : 5);
+  flip(&s_voice, on);
   lv_label_set_text(s_voice_state, SAYS[state]);
 }
 
@@ -330,6 +362,8 @@ void ui_timer_show(timer_ui_t mode, bool is_break, int value) {
 static void create_dice(lv_obj_t *screen) {
   s_dice_hint = text(screen, 148, 202, LV_TEXT_ALIGN_CENTER, "Shake to roll");
   s_dice_total = text_in(&lv_font_montserrat_48, screen, 148, 206, LV_TEXT_ALIGN_CENTER, "");
+  s_coin_text = text(screen, 148, 202, LV_TEXT_ALIGN_CENTER, "");
+  show(s_coin_text, false);
   show(s_dice_hint, false);
   show(s_dice_total, false);
 }
@@ -344,6 +378,38 @@ void ui_dice_show(dice_ui_t mode, int total) {
   show(s_dice_total, mode == DICE_UI_LANDED);
   if (mode == DICE_UI_LANDED) lv_label_set_text_fmt(s_dice_total, "%d", total);
 }
+
+void ui_coin_show(dice_ui_t mode, bool heads) {
+  static int was = 0;
+  const int now = mode * 2 + heads;
+  if (now == was) return;
+  was = now;
+  show(s_coin_text, mode == DICE_UI_WAITING || mode == DICE_UI_LANDED);
+  lv_label_set_text(s_coin_text, mode == DICE_UI_WAITING ? "Tap to flip" : (heads ? "Heads" : "Tails"));
+}
+
+#define CORNER_X 236
+#define CORNER_Y 178
+#define CORNER_W 32
+
+void ui_dice_corner(int shows) {
+  static int was = -1;
+  if (shows == was) return;
+  was = shows;
+  if (!s_corner) {
+    s_corner = box(lv_screen_active(), CORNER_X, CORNER_Y, CORNER_W, CORNER_W, CORNER_W / 2);
+    paint(s_corner, COLOR_DOT);
+    for (int i = 0; i < 2; i++) {
+      s_corner_dot[i] = box(s_corner, 8 + 10 * i, 0, 6, 6, 3);
+      paint(s_corner_dot[i], COLOR_BG);
+    }
+  }
+  show(s_corner, shows != 0);
+  lv_obj_set_style_radius(s_corner, shows == 1 ? CORNER_W / 2 : 8, 0);
+  for (int i = 0; i < 2; i++) lv_obj_set_y(s_corner_dot[i], shows == 1 ? 11 : 8 + 10 * i);
+}
+
+bool ui_on_dice_corner(int x, int y) { return x >= CORNER_X - 20 && y >= CORNER_Y - 14; }
 
 void ui_message_show(const char *msg) {
   if (msg) lv_label_set_text(s_message, msg);
@@ -370,6 +436,7 @@ void ui_create(lv_obj_t *screen) {
   create_set_time(s_page[SET_TIME], s_page[SET_DATE]);
   create_wifi(s_page[SET_WIFI]);
   create_voice(s_page[SET_VOICE]);
+  create_quiet(s_page[SET_QUIET]);
 
   s_dots = plain(screen, 266, 120 - 8 * SET_COUNT, 8, 16 * SET_COUNT);
   for (int i = 0; i < SET_COUNT; i++) s_dot[i] = box(s_dots, 0, 4 + 16 * i, 7, 7, 4);

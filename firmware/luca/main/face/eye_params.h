@@ -23,6 +23,10 @@ typedef struct {
 typedef struct {
   eye_params_t l, r;
   float zzz;  // 0..1, how visible the sleeping "Z"s are
+  // The ears, when they are out.
+  float perk;    // 0..1, sprung up
+  float tilt;    // degrees, both leaning the same way
+  float ear_gy;  // eye units they sit lower than the eyes take them
 } face_params_t;
 
 static inline eye_params_t eye_params_neutral(void) {
@@ -31,9 +35,8 @@ static inline eye_params_t eye_params_neutral(void) {
 }
 
 static inline face_params_t face_params_neutral(void) {
-  face_params_t f;
+  face_params_t f = {0};
   f.l = eye_params_neutral();
   f.r = f.l;
-  f.zzz = 0;
   return f;
 }

@@ -37,8 +37,9 @@ static float perk(int32_t heard_ms, float *wobble) {
 ears_pose_t ears_on_face(ear_shape_t shape, float cx, float cy, float gap, float eye_h, const face_params_t *f,
                          float out, int32_t heard_ms, uint32_t now_ms) {
   float wobble;
-  const float up = perk(heard_ms, &wobble), asleep = f->zzz;
-  const float gx = (f->l.gx + f->r.gx) / 2 * EYE_SCALE, gy = (f->l.gy + f->r.gy) / 2 * EYE_SCALE;
+  const float up = fmaxf(perk(heard_ms, &wobble), f->perk), asleep = f->zzz;
+  const float gx = (f->l.gx + f->r.gx) / 2 * EYE_SCALE;
+  const float gy = ((f->l.gy + f->r.gy) / 2 + f->ear_gy) * EYE_SCALE;
   const float rot = (SHAPES[shape].rot - (SHAPES[shape].rot - 3) * up) * (1 - asleep) + SHAPES[shape].flop * asleep;
   const float sy = (1 + 0.14f * up + 0.12f * wobble) * (1 - 0.14f * asleep) * out;
   const float spread = gap + SHAPES[shape].spread + 4 * asleep;
@@ -50,6 +51,8 @@ ears_pose_t ears_on_face(ear_shape_t shape, float cx, float cy, float gap, float
   ears_pose_t e = {.l = {cx + gx - spread, y, -1, rot, 0.5f + 0.5f * out, sy},
                    .r = {cx + gx + spread, y, 1, rot, 0.5f + 0.5f * out, sy}};
   e.r.rot += 16 * twitch(now_ms) * (1 - up) * (1 - 0.6f * asleep);
+  e.l.rot -= f->tilt;
+  e.r.rot += f->tilt;
   return e;
 }
 

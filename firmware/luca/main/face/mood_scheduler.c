@@ -1,17 +1,26 @@
 #include "face/mood_scheduler.h"
 #include <stdlib.h>
 
-// Must sum to 100, in mood_t order (idle, drowsy, happy, sad, asleep).
-static const int WEIGHTS[MOOD_COUNT] = {60, 15, 10, 10, 5};
+int mood_chance(mood_zone_t zone, bool sleepy, mood_t mood) {
+  // Each row adds up to 100. Idle, drowsy, happy, sad, asleep, annoyed.
+  static const uint8_t CHANCE[][MOOD_ANNOYED + 1] = {
+      [ZONE_CONTENT] = {90, 0, 10, 0, 0, 0},
+      [ZONE_LIVELY] = {65, 0, 35, 0, 0, 0},
+      [ZONE_ANNOYED] = {0, 0, 0, 0, 0, 100},
+      [ZONE_LOW] = {25, 40, 0, 35, 0, 0},
+  };
+  static const uint8_t SLEEPY[MOOD_ANNOYED + 1] = {55, 40, 5, 0, 0, 0};  // content, but tired
+  if (mood > MOOD_ANNOYED) return 0;
+  return zone == ZONE_CONTENT && sleepy ? SLEEPY[mood] : CHANCE[zone][mood];
+}
 
-static mood_t roll_weighted(void) {
+static mood_t roll(mood_zone_t zone, bool sleepy) {
   int r = rand() % 100;
-  int cumulative = 0;
-  for (int m = 0; m < MOOD_COUNT; m++) {
-    cumulative += WEIGHTS[m];
-    if (r < cumulative) return (mood_t)m;
+  for (mood_t m = MOOD_IDLE; m <= MOOD_ANNOYED; m++) {
+    r -= mood_chance(zone, sleepy, m);
+    if (r < 0) return m;
   }
-  return MOOD_IDLE;  // unreachable if WEIGHTS sums to 100
+  return MOOD_IDLE;  // unreachable if a row adds up to 100
 }
 
 static uint32_t roll_interval_ms(mood_t mood) {
@@ -26,12 +35,12 @@ void mood_scheduler_set(mood_scheduler_t *s, mood_t mood, uint32_t now_ms) {
 
 void mood_scheduler_init(mood_scheduler_t *s, uint32_t now_ms) { mood_scheduler_set(s, MOOD_IDLE, now_ms); }
 
-bool mood_scheduler_tick(mood_scheduler_t *s, uint32_t now_ms) {
+bool mood_scheduler_tick(mood_scheduler_t *s, mood_zone_t zone, bool sleepy, uint32_t now_ms) {
   if ((int32_t)(now_ms - s->next_roll_at_ms) < 0) return false;  // wrap-safe
-  mood_t prev = s->mood;
+  const mood_t prev = s->mood;
   mood_t next;
   do {
-    next = roll_weighted();
+    next = roll(zone, sleepy);
   } while (prev == MOOD_SAD && next == MOOD_SAD);
   mood_scheduler_set(s, next, now_ms);
   return next != prev;

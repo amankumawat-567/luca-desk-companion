@@ -53,7 +53,7 @@ static void eye_render(eye_t *eye) {
 }
 
 static bool same_die(const die_t *a, const die_t *b) {
-  return a->dx == b->dx && a->dy == b->dy && a->rot == b->rot && a->open == b->open && a->face == b->face;
+  return a->dx == b->dx && a->dy == b->dy && a->rot == b->rot && a->open == b->open && a->face == b->face && a->coin == b->coin;
 }
 
 void eye_set_die(eye_t *eye, const die_t *d) {

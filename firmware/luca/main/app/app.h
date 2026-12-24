@@ -39,6 +39,9 @@ typedef struct {
 
   int dice[2];          // what they landed on; 0: not rolled yet
   uint32_t dice_t0_ms;  // when they were last rolled
+  bool coin;            // the page shows a coin instead
+  int coin_side;        // COIN_HEADS, COIN_TAILS, or 0: not flipped yet
+  uint32_t coin_t0_ms;
 
   uint32_t heard_ms;  // when it last heard its name; 0: not yet
 
@@ -54,6 +57,7 @@ void react_to_pat(uint32_t now_ms);
 void react_to_name(uint32_t now_ms);
 void react_to_shake(uint32_t now_ms);
 void roll_dice(uint32_t now_ms);
+void flip_coin(uint32_t now_ms);
 void change_volume(int step, uint32_t now_ms);
 
 // view.c: what's on screen. A ringing alarm covers the timer's alert, which

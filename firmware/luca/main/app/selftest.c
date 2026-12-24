@@ -4,7 +4,8 @@
 // 6 listening, 7 everything at once for as long as it is left: Wi-Fi, listening,
 // the four kinds of music in LUCA_SOAK_URL and a busy face, 8 looks for anything
 // that shows the battery, 9 rings an alarm, snoozes it, restarts and runs the
-// stopwatch. Leaves the alarms as they were.
+// stopwatch, 10 shows every new face in every theme, then the coin. Leaves
+// alarms and settings as they were.
 #ifdef LUCA_SELFTEST
 
 #include "app/app.h"
@@ -14,6 +15,7 @@
 #include "board/buttons.h"
 #include "board/display.h"
 #include "esp_log.h"
+#include "esp_lvgl_port.h"
 #include "face/dice.h"
 #include "time/clock.h"
 #include "board/speaker.h"
@@ -259,7 +261,59 @@ static void alarm_script(uint32_t now_ms) {
 }
 #endif
 
+#if LUCA_SELFTEST == 10
+// app.c saves nothing in this one, so the theme comes back at the next start.
+static void faces_script(uint32_t now_ms) {
+  static const char *const NAMES[] = {"annoyed", "curious", "excited", "love", "vibing", "listening", "thinking", "speaking"};
+  static uint32_t next_ms = 3000, t0_ms, frames;
+  static int step = -1;
+  if (step >= 0 && step % 9 == 7) mood_player_voice(&app.mood, (rand() % 100) / 100.0f);
+  if (now_ms < next_ms) return;
+  if (step >= 0 && step < 27) {
+    ESP_LOGI(TAG, "%s %s fps=%.1f", app.settings.theme == 0 ? "Lucky" : (app.settings.theme == 1 ? "Cream" : "Sky"),
+             step % 9 < 8 ? NAMES[step % 9] : "dizzy", (display_frames_drawn() - frames) * 1000.0f / (now_ms - t0_ms));
+  }
+  t0_ms = now_ms;
+  frames = display_frames_drawn();
+  next_ms = now_ms + 2500;
+  step++;
+  mood_player_talk(&app.mood, MOOD_IDLE, now_ms);
+  mood_player_music(&app.mood, false, now_ms);
+  if (step == 27) view_go_to(PAGE_DICE, now_ms);
+  if (step == 28) {
+    app.coin = true;
+    view_show(now_ms);
+  }
+  if (step >= 28 && step < 31) flip_coin(now_ms);
+  if (step == 31) view_go_to(PAGE_FACE, now_ms);
+  if (step >= 27) return;
+  app.settings.theme = (uint8_t)(step / 9);
+  app.settings.quiet = 1;
+  speaker_set_quiet(true);
+  if (lvgl_port_lock(0)) {
+    view_apply_theme();
+    lvgl_port_unlock();
+  }
+  switch (step % 9) {
+    case 0: mood_player_choose(&app.mood, MOOD_ANNOYED, now_ms); break;
+    case 1:
+    case 2:
+    case 3:
+      mood_player_auto(&app.mood, now_ms);
+      mood_player_react(&app.mood, (mood_t)(MOOD_CURIOUS + step % 9 - 1), 2500, now_ms);
+      break;
+    case 4: mood_player_music(&app.mood, true, now_ms); app.mood.reaction = MOOD_IDLE; break;
+    case 8: mood_player_shake(&app.mood, now_ms); break;
+    default: mood_player_talk(&app.mood, (mood_t)(MOOD_LISTENING + step % 9 - 5), now_ms); break;
+  }
+}
+#endif
+
 void selftest_tick(uint32_t now_ms) {
+#if LUCA_SELFTEST == 10
+  faces_script(now_ms);
+  return;
+#endif
 #if LUCA_SELFTEST == 9
   alarm_script(now_ms);
   return;
