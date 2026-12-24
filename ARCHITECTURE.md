@@ -223,7 +223,7 @@ Holds Luca's socket. Signs it in, checks every message against a schema, and pas
 
 #### Session (`app/session`): Built
 
-One conversation, from the wake word until 8 s of quiet or 15 min.
+One conversation, from the wake word until 8 s of quiet or 15 min. When music waits, 1 s after an answer is enough, unless Luca asked something.
 
 | Context piece | Rough budget |
 | --- | --- |

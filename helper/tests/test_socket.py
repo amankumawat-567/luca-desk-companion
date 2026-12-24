@@ -14,6 +14,7 @@ import pytest
 import uvicorn
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
+from app.device.messages import Music, StateChanged
 from app.main import create_app
 from app.memory.memory import Brain
 from app.music.radio import Radio, Station
@@ -157,6 +158,24 @@ async def test_hangs_up_after_quiet(start: Start) -> None:
         assert "session.close" not in types(luca)
         await until(lambda: "session.close" in types(luca))
         assert luca.got[-1].model_dump() == {"type": "session.close", "session": "s1", "reason": "quiet"}
+
+
+@pytest.mark.parametrize(
+    ("playing", "answer", "soon"),
+    [(True, "Full volume!", True), (True, "Which song?", False), (False, "Full volume!", False)],
+)
+async def test_music_does_not_wait_long(start: Start, playing: bool, answer: str, soon: bool) -> None:
+    async with start(Limits(tick=0.01, quiet_for_music=0.1)) as helper, helper.luca() as luca:
+        await talk(luca)
+        luca.state.music = Music(title="Khat", playing=playing)
+        await luca.send(StateChanged(state=luca.state))
+        await asyncio.sleep(0.3)
+        assert "session.close" not in types(luca)  # you have not said anything yet
+        helper.live.do(YouSaid("Max volume"))
+        helper.live.say(answer)
+        await until(lambda: "voice.end" in types(luca))
+        await asyncio.sleep(0.5)
+        assert ("session.close" in types(luca)) == soon
 
 
 async def test_does_not_hang_up_while_you_speak(start: Start) -> None:

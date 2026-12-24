@@ -1,4 +1,4 @@
-"""One conversation, from "Hey Luca" until 8 seconds of quiet or 15 minutes."""
+"""One conversation, from "Hey Luca" until 8 seconds of quiet (1 when music waits) or 15 minutes."""
 
 import asyncio
 import contextlib
@@ -53,6 +53,8 @@ class Limits:
     quiet: float = 8
     still_speaking: float = 1.5  # sound this recent puts off hanging up...
     quiet_at_most: float = 14  # ...until here, so a noisy room can't keep the line open
+    quiet_for_music: float = 1  # the same two, when an answer was given and music waits to go on
+    quiet_for_music_at_most: float = 4
     goodbye: float = 14 * 60 + 40
     longest: float = 15 * 60
     thinking: float = 1
@@ -106,6 +108,8 @@ class Conversation:
         self._said_goodbye = False
         self._ends_at: float | None = None  # its work is done
         self._answered_since_done = False
+        self._answer = ""  # Luca's last words
+        self._answered = False  # and you have said nothing since
         self.began = datetime.now().astimezone()
         self.you_said: list[
             str
@@ -226,11 +230,13 @@ class Conversation:
                     await self._speak(pcm, now)
                 case LucaSaid(text):
                     self._you_go_on = False
+                    self._answer += text
                     if not self._muted:
                         self._gate.luca_said(text)
                 case YouSaid(text):
                     self._last_active = now
                     self._ends_at = None
+                    self._answered = False
                     if self._you_go_on:
                         self.you_said[-1] += text
                     else:
@@ -248,7 +254,7 @@ class Conversation:
                 case SpeechDone():
                     if self._speaking:
                         self._speaking = False
-                        self._answered_since_done = not self._calls
+                        self._answered_since_done = self._answered = not self._calls
                         await self._luca.send(VoiceEnd(session=self.id, turn=self._turn))
                     if not self._muted:
                         self._gate.luca_finished()
@@ -271,6 +277,7 @@ class Conversation:
             return
         if not self._speaking:
             self._speaking = True
+            self._answer = ""
             self._turn += 1
             await self._luca.send(VoiceStart(session=self.id, turn=self._turn))
             if self._asked_at is not None and self._hearing.last_loud is not None:
@@ -356,8 +363,17 @@ class Conversation:
                 self._last_active = now
             quiet_for = now - max(self._last_active, self._speaking_until)
             just_loud = loud is not None and now - loud < limits.still_speaking
-            if quiet_for > (limits.quiet_at_most if just_loud else limits.quiet):
+            quiet, at_most = limits.quiet, limits.quiet_at_most
+            if self._music_waits():
+                quiet, at_most = limits.quiet_for_music, limits.quiet_for_music_at_most
+            if quiet_for > (at_most if just_loud else quiet):
                 self._finish("quiet")
+
+    def _music_waits(self) -> bool:
+        """You have your answer, so music can go on, unless that was a question."""
+        music = self._luca.state.music
+        asked = self._gate.asking or self._answer.rstrip().endswith("?")
+        return self._answered and not asked and music is not None and music.playing
 
     def _finish(self, reason: Literal["quiet", "time"]) -> None:
         if not self._over.done():

@@ -83,7 +83,10 @@ def right_now(state: State, now: datetime) -> str:
         lines.append(f"- Alarms: {'; '.join(on)}.")
     if state.music and state.music.title:
         doing = "playing" if state.music.playing else "paused"
-        lines.append(f"- Music {doing}: {state.music.title}. The user can't hear it while you talk.")
+        lines.append(
+            f"- Music {doing}: {state.music.title}. The user can't hear it while you talk, "
+            "so answer in a few words and don't ask if there is anything else."
+        )
     settings = [
         f"{n} {v}%" for n, v in (("volume", state.volume), ("brightness", state.brightness)) if v is not None
     ]
