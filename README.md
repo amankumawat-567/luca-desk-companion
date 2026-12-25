@@ -8,13 +8,31 @@
   <img src="docs/images/luca.gif" alt="Luca glancing around, cheering up when patted, getting dizzy when shaken, and falling asleep" width="296">
 </p>
 
-Luca sits on your desk and drifts between moods. Pat it, or say “Hey Luca”, and it cheers up. Shake it and it gets dizzy. Leave it alone and it falls asleep. It's also a clock, a focus timer, a pair of dice and a coin, all drawn with the same two eyes.
+Luca sits on your desk and drifts between moods. Pat it, or say “Hey Luca”, and it cheers up. Shake it and it gets dizzy. Leave it alone and it falls asleep. It's also a clock, an alarm, a focus timer, a stopwatch, a pair of dice and a coin, all drawn with the same two eyes.
 
-It stays quiet unless you touch it, talk to it or a timer ends, and it works without an account, an app or the cloud. Wi-Fi is optional: it sets the clock, and lets Luca talk if you run its [helper](helper/).
+With its [helper](helper/), a small server you run yourself, Luca also talks. It answers questions, plays music, remembers what you tell it, and looks things up in your calendar and email.
+
+It stays quiet unless you touch it, talk to it or something you asked for is ready. Without the helper it needs no account, no app and no cloud.
 
 <p align="center">
   <img src="docs/images/screens.png" alt="Luca's screens: focus time left, clock, focus timer, dice, time is up, brightness, mood, themes and Wi-Fi setup" width="760">
 </p>
+
+<p align="center">
+  <img src="docs/images/version-2.png" alt="New in version 2: Luca listening, thinking and starstruck, its faces for a pop song and a love song, sunglasses, alarms, stopwatch and coin" width="760">
+</p>
+
+## What works with what
+
+| You have | Luca can |
+| --- | --- |
+| Just Luca | Show its moods, react to pats and shakes, keep alarms, timers and a stopwatch, roll dice, and look up at “Hey Luca” |
+| + Wi-Fi | Set its clock by itself |
+| + the [helper](helper/) and a Google API key | Hold a conversation, change its own timers and settings by voice, and play radio and songs |
+| + a Groq key | Remember you, and work on [longer jobs](helper/README.md#longer-jobs) in the background |
+| + a Composio account | Read your [calendar, email and health, and the weather](helper/README.md#calendar-email-health-and-weather) |
+
+The helper runs on your computer or on Render's free plan. To set it up, see [Letting it talk](#letting-it-talk).
 
 ## Hardware
 
@@ -25,7 +43,7 @@ Luca runs on a **Cheeko Gotchi v1.2**, an ESP32-S3 board with a touch screen, sp
 | Processor | ESP32-S3, 16 MB flash | Everything, at 33 frames per second |
 | Screen | 2.01" LCD, 240 × 296, JD9853 (SPI) | The eyes; dimmed by PWM |
 | Touch | CST810 (I²C `0x15`) | Pats and swipes |
-| Speaker | ES8311 (I²C `0x18`) and amplifier | 15 short sounds, generated in code |
+| Speaker | ES8311 (I²C `0x18`) and amplifier | 16 short sounds, generated in code |
 | Microphones | ES7210 (I²C `0x40`) | Hearing “Hey Luca”, if you switch it on, and you while Luca speaks |
 | Motion | LIS2DH12 (I²C `0x19`) | Shakes |
 | Buttons | Power, + and − | Settings and volume |
@@ -88,18 +106,37 @@ Three things on the unit Luca was built on differ from the board's own notes, or
 
 **Hey Luca.** Off until you choose Name or Talk on the Voice page in settings. Luca grows a pair of ears while it can hear its name. With Name, Luca looks up when you call it. All the listening happens on the device: no sound is saved or sent, and when it's off the microphones aren't read at all. It uses more power, so it works best plugged in. To teach it another name, see [`wakeword`](wakeword/).
 
-**Music.** Ask for a song, an artist, an album or a film, and more like it follows; or for a kind of music or a radio station. "Play Tum Hi Ho", "Something by Coldplay", "Some jazz radio", "Next", "Stop the music". The music page opens and Luca nods to the beat, with a face for the kind of music: party, rock, romantic, sad, calm and more. Tap that page, or pat its face, to pause; tap the page to go on. It goes silent while Luca listens to you, and an alarm pauses it. The stations are free and come from [radio-browser.info](https://www.radio-browser.info). Songs come from YouTube, over your own Wi-Fi; the helper only finds them. See [helper/README.md](helper/README.md#songs).
+**Setting the clock by Wi-Fi.** Tap the Wi-Fi settings page and scan the code with your phone. Pick your network on the page that opens, and type its password. Choose your town there too, if you like: Luca uses it for the weather. Luca then checks the time at start-up and once a day, with Wi-Fi off in between unless it talks. For talking, [tell Luca about its helper](helper/README.md#connect-luca) when you flash it. The password and the token are stored on the device unencrypted. The board has no battery-backed clock, so without Wi-Fi the time needs setting again after a full power-off.
+
+## Talking to Luca
+
+Choose Talk on the Voice page in settings, say “Hey Luca” and carry on.
+
+| Say | And Luca |
+| --- | --- |
+| “Set a timer for ten minutes”, “Wake me at 7 on weekdays” | Sets it, and goes to that page |
+| “Make it brighter”, “Roll the dice” | Does it. “Cancel” takes back the last change |
+| “Play Tum Hi Ho”, “Some jazz radio”, “Next”, “Stop the music” | Plays it, with a face for the kind of music |
+| “What's in the news?”, “Will it rain tomorrow?” | Looks it up |
+| “What's my next meeting?”, “Any mail from Priya?” | Reads your calendar or email. It can't change them |
+| “Give me my morning brief” | Works on it in the background, with a dot for each step, and tells you when it is done |
+| “What do you remember about me?”, “Forget everything” | Tells you, or forgets once you say yes |
+
+Talk over Luca, or tap, to stop it speaking. Swipe to end the chat. It also ends after 8 seconds of quiet, or after 1 if music is waiting to go on. If something needs your yes, the question shows on screen.
+
+Plugged into a computer, Luca stays connected and answers in a second or two. Otherwise it joins Wi-Fi after hearing its name, which takes 3 to 4 seconds more. If Wi-Fi or the helper is missing, everything on Luca itself carries on.
+
+**Music.** Ask for a song, an artist, an album or a film, and more like it follows; or for a kind of music or a radio station. Luca nods to the beat. Tap the music page, or pat its face, to pause; tap the page to go on. Music goes silent while Luca listens to you, and an alarm pauses it. The stations are free and come from [radio-browser.info](https://www.radio-browser.info). Songs come from YouTube, over your own Wi-Fi; the helper only finds them. See [helper/README.md](helper/README.md#songs).
 
 > [!WARNING]
 > **Songs are for personal use only.** Luca streams them from YouTube without permission from YouTube, which is against its terms of service, and the songs belong to their owners. Don't use this commercially, don't offer it to other people as a service, and don't use it to keep or share copies. You use it at your own risk.
 
-**Talking.** With Talk, Luca answers. Say "Hey Luca" and carry on: ask it something, or tell it to set a timer, an alarm, the stopwatch, the brightness, the volume or the theme, or to roll the dice. The screen goes to the page where it happened. "Cancel" takes back the last change. Talk over it, or tap, to stop it speaking; swipe to end the chat; it also ends after 8 seconds of quiet, or after 1 if music is waiting to go on. If something needs your yes, the question shows on screen.
+### What leaves Luca
 
-**Calendar, email, health and longer jobs.** Connected to [your Google accounts](helper/README.md#calendar-email-health-and-weather), Luca can answer “What's my next meeting?” or “Any mail from Priya?”. It only reads. A morning brief or a comparison runs in the background, with a dot for each step, and Luca tells you when it is done.
-
-Talking needs the [helper](helper/), a small program you run yourself, and sends what the microphones hear to Google from "Hey Luca" until the chat ends. With memory set up, the words you said also go to Groq once the chat is over, to note down what Luca should remember; [passwords and health are left out](helper/README.md#memory). While a computer is plugged in, Luca stays connected and answers in a second or two. Otherwise it joins Wi-Fi after hearing its name, which takes 3 to 4 seconds more. Without Wi-Fi or the helper, everything else carries on.
-
-**Setting the clock by Wi-Fi.** Tap the Wi-Fi settings page and scan the code with your phone. Pick your network on the page that opens, and type its password. Choose your town there too, if you like: Luca uses it for the weather. Luca then checks the time at start-up and once a day, with Wi-Fi off in between unless it talks. For talking, [tell Luca about its helper](helper/README.md#connect-luca) when you flash it. The password and the token are stored on the device unencrypted. The board has no battery-backed clock, so without Wi-Fi the time needs setting again after a full power-off.
+- **Before “Hey Luca”:** no sound. Luca listens for its name by itself.
+- **During a chat:** what the microphones hear goes through your helper to Google. On Google's free tier, it may be used to improve Google's products.
+- **After a chat, with memory on:** the words you said go to Groq, to note down what to remember. [Passwords and health are left out](helper/README.md#memory).
+- **Calendar, email and health, if you connect them:** they come through Composio, and Groq reads them. Google gets only the short answer Luca speaks.
 
 ## Building it
 
@@ -115,11 +152,20 @@ idf.py -p PORT flash
 
 Flashing replaces the firmware that came with the board.
 
+### Letting it talk
+
+1. Start the [helper](helper/README.md), on your computer or [on Render](helper/README.md#run-it-on-render). It needs a Google API key.
+2. [Tell Luca where the helper is](helper/README.md#connect-luca). You do this once, when flashing.
+3. On Luca's Wi-Fi settings page, tap and scan the code with your phone. Choose your network, and your town for the weather.
+4. On the Voice page, choose Talk. Then say “Hey Luca, what time is it?”
+
 ## How it works
 
 Every expression is one shape, a rounded rectangle with movable lids, under different numbers. Moods are formulas over time rather than stored pictures, and each change blends from whatever is on screen, so any animation can interrupt another without a jump.
 
-The code is in [`firmware/luca/main`](firmware/luca/main/), one folder per subject:
+When you talk, Luca sends the sound to the helper over one connection. The helper passes it to Google's `gemini-4-live`, runs the tools it asks for, and sends the voice back. [ARCHITECTURE.md](ARCHITECTURE.md) has the whole design, and [docs/helper-api.md](docs/helper-api.md) every message.
+
+The helper is in [`helper`](helper/). Luca's own code is in [`firmware/luca/main`](firmware/luca/main/), one folder per subject:
 
 | Folder | |
 | --- | --- |
@@ -128,8 +174,8 @@ The code is in [`firmware/luca/main`](firmware/luca/main/), one folder per subje
 | `face` | Moods, animation and drawing |
 | `link` | Wi-Fi, and the connection to the helper |
 | `input` | Telling pats from swipes, and shakes from desk bumps |
-| `sound` | Sounds, as lists of notes |
-| `time` | Clock, focus timer and Wi-Fi time |
+| `sound` | Sounds, as lists of notes, and music |
+| `time` | Clock, alarms, timers, and Wi-Fi setup |
 | `ui` | Text, settings pages and colours |
 | `voice` | Listening for its name, and talking |
 
@@ -141,6 +187,12 @@ Most of the code doesn't depend on the board, so its tests run on a computer:
 
 ```bash
 firmware/luca/host_test/run.sh
+```
+
+The helper's tests need no keys and no network:
+
+```bash
+cd helper && uv run pytest
 ```
 
 ## Credits
