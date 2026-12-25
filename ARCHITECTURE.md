@@ -215,7 +215,7 @@ flowchart TD
 
 **Memory (built).** The 8 MB of PSRAM is on. It holds network and TLS buffers, music, LVGL's objects, and a copy of the code: with music playing, running code from flash halved the frame rate. Drawing buffers and the wake word's working memory stay in internal RAM, where about 33 KB is free with Wi-Fi, listening and talking. PSRAM takes GPIO 33 to 37, so the charge signal on GPIO 37 can no longer be read.
 
-**Power.** Luca can tell when a computer is plugged in, but not a plain charger. No pin for the battery level is documented; until one is found, Luca cannot know its charge.
+**Power.** Luca can tell when a computer is plugged in, but not a plain charger. No pin for the battery level is documented, so Luca cannot know its charge. GPIO 18 is held up by the 3.3 V supply and falls when that gives way, about 3 minutes before the end (one run, 25 Dec 2026: 3 h 21 min awake at full brightness). Luca then asks to be plugged in. Never turn on the pull-ups of GPIO 3 and 18: Luca switched itself off.
 
 **Connection (built).** While a computer is plugged in, the socket stays open. Otherwise, a plain charger included, Wi-Fi is off until Luca hears its name; it records up to 8 s while connecting, so the first words are kept, and it stays connected for a minute after a chat. Plain `ws://` is refused except to a number on your own network. Lost connections retry after 1, 2, 4, 8 and then every 30 s.
 
@@ -385,7 +385,7 @@ Build order: board memory and audio check, alarm and stopwatch, moods, helper on
 
 **Known debts and open points**
 
-- The battery level cannot be read, so the low-battery rule for moods and "battery by voice" have nothing to go on.
+- The battery level cannot be read, so "battery by voice" has nothing to go on. Luca only notices the last few minutes.
 - Luca can be talked over only once the canceller has heard about 2 seconds of its voice after a start. A tap always works.
 - Anyone's voice stops it, not only yours, and so may a television.
 - ESP Player must not be given songs. As an M4A file, 16 of 26 tries failed in the soak test; handed over frame by frame, it fell silent after about a minute without saying so. `sound/song.c` takes the file apart and decodes it itself.

@@ -273,8 +273,9 @@ int main(int argc, char **argv) {
   ui_music("Radio Hungama Bollywood Dil Se", "Paused. Tap to play"); save(dir, "m_two");
   ui_music("BBC World Service from London every hour", "Opening"); save(dir, "m_long");
   ui_music(NULL, NULL);
-  ui_sorry("Try me in a minute"); save(dir, "s_minute");
-  ui_sorry("I've run out of talk for now"); save(dir, "s_limit");
-  ui_sorry(NULL);
+  ui_sorry("Try me in a minute", "Alarms still work"); save(dir, "s_minute");
+  ui_sorry("I've run out of talk for now", "Alarms still work"); save(dir, "s_limit");
+  ui_sorry("Plug me in", "My battery is almost empty"); save(dir, "s_battery");
+  ui_sorry(NULL, NULL);
   return 0;
 }

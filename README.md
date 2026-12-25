@@ -48,7 +48,7 @@ Luca runs on a **Cheeko Gotchi v1.2**, an ESP32-S3 board with a touch screen, sp
 | Motion | LIS2DH12 (I²C `0x19`) | Shakes |
 | Buttons | Power, + and − | Settings and volume |
 | Wi-Fi | ESP32-S3, 2.4 GHz | Setting the clock, and talking |
-| Power | USB-C, or the built-in battery | |
+| Power | USB-C, or the built-in battery | Asks to be plugged in a few minutes before the battery is empty; it can't show how full it is |
 
 Luca also uses the chip's 8 MB of extra memory (PSRAM), which takes GPIO 33 to 37 for itself. Bluetooth isn't used.
 

@@ -50,6 +50,7 @@ view_t view_current(void) {
   if (app.set_page == SET_THEME) return VIEW_THEME;
   if (app.set_page != SET_NONE) return VIEW_SETTINGS;
   if (talking_is_asking()) return VIEW_QUESTION;
+  if (battery_is_asking()) return VIEW_BATTERY;
   if (talking_sorry()) return VIEW_SORRY;
   if (app.alarm_page != ALARM_PAGE_NONE) return app.alarm_page == ALARM_PAGE_LIST ? VIEW_ALARMS : VIEW_ALARM_EDIT;
   if (app.page == PAGE_STOPWATCH) return VIEW_STOPWATCH;
@@ -186,7 +187,8 @@ void view_draw(uint32_t now_ms) {
   const bool missed = view == VIEW_FACE && app.alarm.missed;
   ui_alarm_note(view == VIEW_RINGING ? ALARM_NOTE_RINGING : (missed ? ALARM_NOTE_MISSED : ALARM_NOTE_NONE), &app.alarm.what);
   ui_stopwatch(view == VIEW_STOPWATCH ? app_stopwatch_ms() : -1, app.stopwatch.running);
-  ui_sorry(view == VIEW_SORRY ? talking_sorry() : NULL);
+  if (view == VIEW_BATTERY) ui_sorry("Plug me in", "My battery is almost empty");
+  else ui_sorry(view == VIEW_SORRY ? talking_sorry() : NULL, "Alarms still work");
   static const char *const HINTS[] = {[PLAYING_NONE] = "", [PLAYING_OPENING] = "Opening", [PLAYING_ON] = "Tap to pause",
                                       [PLAYING_PAUSED] = "Paused. Tap to play", [PLAYING_LOST] = "One moment"};
   ui_music(view == VIEW_MUSIC ? playing_title() : NULL, HINTS[playing()]);
@@ -234,6 +236,7 @@ void view_show(uint32_t now_ms) {
       [VIEW_RINGING] = {54, 84, EYE_SCALE, true},
       [VIEW_QUESTION] = {28, 62, EYE_SCALE * 0.5f, true},
       [VIEW_SORRY] = {EYE_SOCKET_U, 96, EYE_SCALE, true},
+      [VIEW_BATTERY] = {EYE_SOCKET_U, 96, EYE_SCALE, true},
       [VIEW_MUSIC] = {54, MUSIC_CY, EYE_SCALE, true},
   };
   const view_t view = view_current();

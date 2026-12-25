@@ -34,7 +34,7 @@ void react_to_pat(uint32_t now_ms) {
 }
 
 // Without a sound: Luca never makes noise unless it is touched, shaken or
-// talked to, or its timer ends.
+// talked to, its timer ends, or its battery does.
 void react_to_name(uint32_t now_ms) {
   mood_player_name(&app.mood, now_ms);
   app.heard_ms = now_ms;
@@ -176,6 +176,7 @@ void app_frame(bool touched, int x, int y, bool shaken, uint32_t now_ms) {
   talking_tick(now_ms);
   playing_tick(now_ms);
   double_six_tick(now_ms);
+  battery_tick(now_ms);
 
   const view_t view = view_current();
   app.gesture.holds = view == VIEW_RINGING || view == VIEW_STOPWATCH;
@@ -186,6 +187,8 @@ void app_frame(bool touched, int x, int y, bool shaken, uint32_t now_ms) {
     if (g == GESTURE_TAP || g >= GESTURE_SWIPE_UP || shaken) alert_answer(now_ms);
   } else if (talking() && talking_touch(g, now_ms)) {
     // Enough of that, or an answer.
+  } else if (view == VIEW_BATTERY) {
+    if (g == GESTURE_TAP || g >= GESTURE_SWIPE_UP) battery_seen(now_ms);
   } else if (view == VIEW_SORRY) {
     if (g == GESTURE_TAP || g >= GESTURE_SWIPE_UP) talking_sorry_seen(now_ms);
   } else if (settings_are_open()) {

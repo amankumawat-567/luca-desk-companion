@@ -15,7 +15,7 @@
 #include "voice/talk.h"
 #include "voice/wake_word.h"
 
-#if LUCA_SELFTEST >= 11
+#if LUCA_SELFTEST == 11 || LUCA_SELFTEST == 12
 void selftest_say(int16_t *samples, int count);  // app/selftest.c
 #endif
 
@@ -87,7 +87,7 @@ static void listen_task(void *arg) {
     int16_t quiet[MIC_CHUNK], own[MIC_CHUNK];
     ok = microphone_read(quiet, own, MIC_CHUNK);
     if (!ok) break;
-#if LUCA_SELFTEST >= 11
+#if LUCA_SELFTEST == 11 || LUCA_SELFTEST == 12
     selftest_say(quiet, MIC_CHUNK);
     for (int i = 0; i < MIC_CHUNK; i++) quiet[i] /= 4;
 #endif

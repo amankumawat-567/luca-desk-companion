@@ -67,10 +67,10 @@ void volume_show(uint32_t now_ms);  // the level, for a moment
 void change_volume(int step, uint32_t now_ms);
 
 // view.c: what's on screen. A ringing alarm covers the timer's alert, which
-// covers settings, which cover a question that needs your yes, then the alarm
-// pages and the page.
+// covers settings, which cover a question that needs your yes, then a low
+// battery, the alarm pages and the page.
 typedef enum { VIEW_DICE, VIEW_FACE, VIEW_CLOCK, VIEW_TIMER, VIEW_SETTINGS, VIEW_THEME, VIEW_ALERT,
-               VIEW_STOPWATCH, VIEW_ALARMS, VIEW_ALARM_EDIT, VIEW_RINGING, VIEW_QUESTION, VIEW_SORRY, VIEW_MUSIC } view_t;
+               VIEW_STOPWATCH, VIEW_ALARMS, VIEW_ALARM_EDIT, VIEW_RINGING, VIEW_QUESTION, VIEW_SORRY, VIEW_MUSIC, VIEW_BATTERY } view_t;
 
 view_t view_current(void);
 void view_create(void);                // LVGL lock held
@@ -131,6 +131,11 @@ bool playing_resume(uint32_t now_ms);
 bool playing_stop(uint32_t now_ms);
 void playing_tap(uint32_t now_ms);
 void playing_tick(uint32_t now_ms);
+
+// battery_page.c: asks for the cable, a few minutes before the battery gives out.
+void battery_tick(uint32_t now_ms);
+bool battery_is_asking(void);
+void battery_seen(uint32_t now_ms);
 
 // voice_tools.c: what the helper can ask of Luca. Writes the answer into text.
 bool voice_tool(const char *name, const cJSON *args, char *text, size_t size, uint32_t now_ms);

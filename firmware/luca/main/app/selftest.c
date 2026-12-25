@@ -6,8 +6,8 @@
 // that shows the battery, 9 rings an alarm, snoozes it, restarts and runs the
 // stopwatch, 10 shows every new face in every theme, then the coin, 11 has
 // conversations with the helper (see CMakeLists.txt), 12 has some that go
-// wrong. Leaves
-// alarms and settings as they were.
+// wrong, 13 runs the battery down to see if the supply sags first (see
+// battery_test.c). Leaves alarms and settings as they were.
 #ifdef LUCA_SELFTEST
 
 #include "app/app.h"
@@ -311,7 +311,7 @@ static void faces_script(uint32_t now_ms) {
 }
 #endif
 
-#if LUCA_SELFTEST >= 11
+#if LUCA_SELFTEST == 11 || LUCA_SELFTEST == 12
 #include <string.h>
 #include "link/link.h"
 #include "link/wifi.h"
@@ -543,7 +543,13 @@ static void talk_script(uint32_t now_ms) {
 #endif
 #endif
 
+void battery_test_tick(uint32_t now_ms);  // battery_test.c
+
 void selftest_tick(uint32_t now_ms) {
+#if LUCA_SELFTEST == 13
+  battery_test_tick(now_ms);
+  return;
+#endif
 #if LUCA_SELFTEST == 12
   trouble_script(now_ms);
   return;

@@ -40,7 +40,7 @@ void ui_talk_create(lv_obj_t *screen) {
   s_sorry_text = text(s_sorry, 148, 176, LV_TEXT_ALIGN_CENTER, "");
   lv_obj_set_x(s_sorry_text, LEFT);
   lv_obj_set_width(s_sorry_text, WIDTH);
-  s_sorry_hint = text_in(SMALL, s_sorry, 148, 206, LV_TEXT_ALIGN_CENTER, "Alarms still work");
+  s_sorry_hint = text_in(SMALL, s_sorry, 148, 206, LV_TEXT_ALIGN_CENTER, "");
   lv_obj_set_style_text_color(s_sorry_hint, lv_color_hex(COLOR_TEXT_QUIET), 0);
   show(s_sorry, false);
 
@@ -93,13 +93,14 @@ int ui_question_at(int x, int y) {
   return x >= NO_X - 12 && x < NO_X + TILE_W ? 0 : -1;
 }
 
-void ui_sorry(const char *words) {
+void ui_sorry(const char *words, const char *hint) {
   static const char *was;
   if (words == was) return;
   was = words;
   show(s_sorry, words != NULL);
   if (!words) return;
   lv_label_set_text(s_sorry_text, words);
+  lv_label_set_text(s_sorry_hint, hint);
   const bool two = height(words, BIG) > BIG->line_height;
   lv_obj_set_y(s_sorry_text, two ? 144 : 155);
   show(s_sorry_hint, !two);
