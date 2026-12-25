@@ -1,45 +1,37 @@
-// Checks that over 1,000 changes each mood comes up within 3 points of its
-// set chance.
-//
-//   cc -I../main -o /tmp/mood_scheduler_test mood_scheduler_test.c ../main/face/mood_scheduler.c
-//   /tmp/mood_scheduler_test
-//
-// mood_scheduler_tick() sets s->mood to the newly rolled value even when it
-// returns false (a reroll of the same mood) — see mood_scheduler.c — so
-// jumping now_ms straight to each scheduled roll and reading s->mood after
-// every tick() samples the true per-roll weighted distribution, not just
-// the "did it change" subset.
+// Checks that over 4,000 picks each mood comes up within 3 points of its
+// chance, whatever Luca feels, and that sad never comes twice in a row.
 #include <stdio.h>
 #include <stdlib.h>
 #include "face/mood_scheduler.h"
 
 int main(void) {
-  srand(42);  // deterministic across runs
-
-  mood_scheduler_t s;
-  uint32_t now_ms = 0;
-  mood_scheduler_init(&s, now_ms);
-
-  const int N = 1000;
-  int counts[MOOD_COUNT] = {0};
-  for (int i = 0; i < N; i++) {
-    now_ms = s.next_roll_at_ms;  // jump exactly to the next due roll
-    mood_scheduler_tick(&s, now_ms);
-    counts[s.mood]++;
-  }
-
-  static const char *names[MOOD_COUNT] = {"idle", "drowsy", "happy", "sad", "asleep"};
-  static const int target_pct[MOOD_COUNT] = {60, 15, 10, 10, 5};
-
+  srand(42);  // the same every run
   int failed = 0;
-  for (int m = 0; m < MOOD_COUNT; m++) {
-    double pct = 100.0 * counts[m] / N;
-    double diff = pct - target_pct[m];
-    if (diff < 0) diff = -diff;
-    int ok = diff <= 3.0;
-    if (!ok) failed = 1;
-    printf("%-7s target=%2d%%  observed=%5.1f%%  (n=%4d)  %s\n", names[m], target_pct[m], pct, counts[m],
-           ok ? "OK" : "FAIL");
+  for (int k = 0; k < 5; k++) {
+    const mood_zone_t zone = k < 4 ? (mood_zone_t)k : ZONE_CONTENT;
+    const bool sleepy = k == 4;
+    int sum = 0;
+    for (int m = 0; m < MOOD_COUNT; m++) sum += mood_chance(zone, sleepy, (mood_t)m);
+    if (sum != 100) { printf("FAIL zone %d adds up to %d\n", zone, sum); failed = 1; }
+
+    mood_scheduler_t s;
+    mood_scheduler_init(&s, 0);
+    int counts[MOOD_COUNT] = {0}, picks = 0;
+    for (int i = 0; i < 4000; i++) {
+      const mood_t was = s.mood;
+      mood_scheduler_tick(&s, zone, sleepy, s.next_roll_at_ms);  // jump to the next pick
+      if (was == MOOD_SAD) {
+        if (s.mood == MOOD_SAD) { printf("FAIL sad twice in a row\n"); failed = 1; }
+        continue;  // picked from the others only, so it says nothing about the chances
+      }
+      counts[s.mood]++;
+      picks++;
+    }
+    for (int m = 0; m < MOOD_COUNT; m++) {
+      const double pct = 100.0 * counts[m] / picks, want = mood_chance(zone, sleepy, (mood_t)m);
+      if (pct < want - 3 || pct > want + 3) { printf("FAIL zone %d mood %d: %.1f%%, not %.0f%%\n", zone, m, pct, want); failed = 1; }
+    }
   }
+  printf("mood_scheduler: %s\n", failed ? "FAIL" : "OK");
   return failed;
 }

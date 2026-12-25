@@ -35,9 +35,10 @@ gesture_type_t gesture_poll(gesture_t *g, bool touched, int x, int y, uint32_t n
   if (g->tap_done) return GESTURE_NONE;
 
   const uint32_t held = now_ms - g->press_ms;
-  if ((!touched && was_down) || (touched && held >= HOLD_TAP_MS && far < PRESS_STILL_PX)) {
+  const uint32_t enough = g->holds ? HOLD_MS : HOLD_TAP_MS;
+  if ((!touched && was_down) || (touched && held >= enough && far < PRESS_STILL_PX)) {
     gesture_consume(g);
-    return GESTURE_TAP;
+    return touched && g->holds ? GESTURE_HOLD : GESTURE_TAP;
   }
   if (touched && !g->pressed && held >= PRESS_MS && far < PRESS_STILL_PX) {
     g->pressed = true;

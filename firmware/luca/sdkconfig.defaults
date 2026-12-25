@@ -8,6 +8,8 @@ CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=6
 CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=16
 CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=16
+# PSRAM raises this to 16, more than 6 buffers can carry.
+CONFIG_ESP_WIFI_RX_BA_WIN=6
 # Phones send long headers when they look for a sign-in page.
 CONFIG_HTTPD_MAX_REQ_HDR_LEN=2048
 CONFIG_FREERTOS_HZ=1000
@@ -19,4 +21,28 @@ CONFIG_LV_FONT_MONTSERRAT_48=y
 # Route console logs to the ESP32-S3 native USB-Serial/JTAG (the usbmodem port),
 # not UART0 — this board's only USB connection is the native USB.
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
-# The module has 8 MB octal PSRAM; this test doesn't need it, so PSRAM is left off.
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+# The chip's 8 MB of octal PSRAM. It takes GPIO 33 to 37 for itself. Small and
+# time-critical things stay in internal RAM; sound, network and TLS buffers
+# go outside.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+# Code and constants are copied out of flash at start-up. With music playing,
+# reading them from flash halves the frame rate.
+CONFIG_SPIRAM_XIP_FROM_PSRAM=y
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096
+CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=32768
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
+CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM=y
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
+# The helper's socket: long messages, so its buffers go outside too.
+CONFIG_ESP_WS_CLIENT_ALLOC_IN_EXT_RAM=y
+CONFIG_ESP_WS_CLIENT_BUFFERS_IN_EXT_RAM=y
+CONFIG_ESP_WS_CLIENT_TASK_STACK_IN_EXT_RAM=y
+CONFIG_ESP_WS_CLIENT_SEPARATE_TX_LOCK=y
+# ESP Player: sound only.
+CONFIG_ESP_PLAYER_ENABLE_VIDEO=n
+CONFIG_ESP_PLAYER_ENABLE_FILE_IO=n

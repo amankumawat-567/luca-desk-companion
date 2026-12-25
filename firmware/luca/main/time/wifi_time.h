@@ -1,5 +1,6 @@
 // Luca — sets the clock over Wi-Fi. The radio is only on while it checks the
-// time (at start-up and once a day) or while somebody is setting it up.
+// time (at start-up and once a day), while somebody is setting it up, or while
+// the helper needs it.
 //
 // Setup needs no app: Luca makes its own network, protected by a one-time
 // password, and serves setup.html on it. All the work happens in a task of
@@ -8,6 +9,8 @@
 
 #include <stdbool.h>
 #include <time.h>
+
+#define TOWN_MAX 65
 
 typedef enum {
   WIFI_TIME_OFF,      // never set up
@@ -22,6 +25,7 @@ typedef struct {
   char ssid[33];
   char setup_password[9];
   const char *problem;
+  char town[TOWN_MAX];  // where you live, for the weather; empty if you didn't say
   time_t checked_at;
 } wifi_time_status_t;
 
@@ -32,5 +36,8 @@ void wifi_time_init(void);
 
 void wifi_time_start_setup(void);
 void wifi_time_stop_setup(void);  // does nothing unless waiting for a phone
+
+// Joins, and joins again whenever the network is lost. See wifi_joined().
+void wifi_time_stay_on(bool on);
 
 wifi_time_status_t wifi_time_status(void);

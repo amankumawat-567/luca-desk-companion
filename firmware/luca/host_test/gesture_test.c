@@ -39,6 +39,17 @@ int main(void) {
     int ok = got == (int)REC[i].want && count == 1 && pressed == 0;
     if (!ok) { failed = 1; printf("FAIL #%u want %d got %d (%d events, press %d)\n", i, REC[i].want, got, count, pressed); }
   }
+  // Where holding means something: 0.9s is still a tap, 1s is a hold and nothing else.
+  for (int hold = 0; hold < 2; hold++) {
+    gesture_t g = {.holds = true};
+    int taps = 0, holds = 0;
+    for (int t = 0; t < 2000; t += 30) {
+      gesture_type_t e = gesture_poll(&g, t < (hold ? 1500 : 900), 100, 100, t);
+      taps += e == GESTURE_TAP;
+      holds += e == GESTURE_HOLD;
+    }
+    if (taps != !hold || holds != hold) { failed = 1; printf("FAIL hold %d: %d taps, %d holds\n", hold, taps, holds); }
+  }
   printf("gesture: %s\n", failed ? "FAIL" : "OK");
   return failed;
 }

@@ -10,6 +10,8 @@
 #define FOCUS_MAX_MIN 90
 #define BREAK_MAX_MIN 30
 
+typedef enum { LISTEN_OFF, LISTEN_NAME, LISTEN_TALK } listen_t;
+
 typedef struct {
   uint8_t brightness;  // 0..BRIGHTNESS_MAX; 0 is still readable, see backlight_set()
   uint8_t volume;      // 0..VOLUME_MAX
@@ -17,7 +19,8 @@ typedef struct {
   uint8_t mood;        // 0 = Auto, else 1 + mood_t
   uint8_t focus_min;   // 5..90, in steps of 5
   uint8_t break_min;   // 1..30
-  uint8_t listen;      // 1: listens for its name
+  uint8_t listen;      // a listen_t
+  uint8_t quiet;       // 1: only alarms make a sound, and Luca's voice
 } settings_t;
 
 // Loads what was saved, or defaults. NVS must be initialised.

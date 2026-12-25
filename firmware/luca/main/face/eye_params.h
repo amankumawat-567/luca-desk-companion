@@ -18,11 +18,31 @@ typedef struct {
   float spin;    // spiral rotation, radians
 } eye_params_t;
 
+// Small things around the eyes: notes, tears, stars. Places are eye units from
+// the middle of the face.
+typedef enum { PROP_NONE = 0, PROP_NOTE, PROP_HEART, PROP_DROP, PROP_STAR, PROP_QUESTION, PROP_BAR, PROP_BLUSH } prop_kind_t;
+typedef enum { PROP_EYE = 0, PROP_WATER, PROP_BRIGHT, PROP_DARK, PROP_SOFT, PROP_GLINT } prop_color_t;
+
+typedef struct {
+  prop_kind_t kind;
+  prop_color_t color;
+  float x, y;
+  float k;     // size, 1 as drawn
+  float show;  // 0..1
+} prop_t;
+
+#define FACE_PROPS 2
+
 // The two eyes are usually identical, but a glance grows the leading eye and
 // shrinks the trailing one, so they're carried as a pair.
 typedef struct {
   eye_params_t l, r;
   float zzz;  // 0..1, how visible the sleeping "Z"s are
+  // The ears, when they are out.
+  float perk;    // 0..1, sprung up
+  float tilt;    // degrees, both leaning the same way
+  float ear_gy;  // eye units they sit lower than the eyes take them
+  prop_t prop[FACE_PROPS];
 } face_params_t;
 
 static inline eye_params_t eye_params_neutral(void) {
@@ -31,9 +51,8 @@ static inline eye_params_t eye_params_neutral(void) {
 }
 
 static inline face_params_t face_params_neutral(void) {
-  face_params_t f;
+  face_params_t f = {0};
   f.l = eye_params_neutral();
   f.r = f.l;
-  f.zzz = 0;
   return f;
 }

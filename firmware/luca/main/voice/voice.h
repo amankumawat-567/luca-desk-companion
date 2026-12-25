@@ -1,6 +1,7 @@
-// Listens for Luca's name. Sound is only ever looked at on the device: it
-// isn't stored or sent anywhere, and while listening is off the microphones
-// have no power and are not read.
+// Listens for Luca's name, on the device itself. Only when talking is switched
+// on does sound leave it, and only from Luca's name until the end of that chat
+// (talk.h). While listening is off the microphones have no power and are not
+// read.
 #pragma once
 
 #include <stdbool.h>

@@ -1,0 +1,6 @@
+# Only what the Dockerfile needs. Above all, never .env.
+*
+!app
+!pyproject.toml
+!uv.lock
+**/__pycache__

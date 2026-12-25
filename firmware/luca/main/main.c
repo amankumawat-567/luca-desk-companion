@@ -10,6 +10,7 @@
 #include "board/motion.h"
 #include "board/speaker.h"
 #include "board/touch.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -31,7 +32,7 @@ static void storage_init(void) {
   }
 }
 
-// Logs the frame rate every couple of seconds.
+// Logs the frame rate and free internal RAM every couple of seconds.
 static void report(int64_t start_us, int64_t work_us) {
   static int64_t since_us, busy_us;
   static uint32_t passes, drawn_before;
@@ -42,9 +43,10 @@ static void report(int64_t start_us, int64_t work_us) {
   if (took_us < REPORT_EVERY_MS * 1000) return;
 
   const uint32_t drawn = display_frames_drawn();
-  ESP_LOGI(TAG, "fps=%.1f work=%.1fms layer=%d mood=%d page=%d set=%d motion=%.0fmg",
+  ESP_LOGI(TAG, "fps=%.1f work=%.1fms layer=%d mood=%d page=%d set=%d motion=%.0fmg ram=%u low=%u",
            (drawn - drawn_before) * 1e6f / took_us, busy_us / 1000.0f / passes, app.mood.shown_layer, app.mood.playing,
-           app.page, app.set_page, motion_take_peak());
+           app.page, app.set_page, motion_take_peak(), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+           (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
   since_us = start_us;
   busy_us = 0;
   passes = 0;
@@ -66,6 +68,7 @@ void app_main(void) {
   ESP_LOGI(TAG, "speaker=%d motion=%d", speaker, motion);
   wifi_time_init();
 
+  TickType_t frame = xTaskGetTickCount();
   while (1) {
     const int64_t start_us = esp_timer_get_time();
     const uint32_t now_ms = (uint32_t)(start_us / 1000);
@@ -75,10 +78,11 @@ void app_main(void) {
     const bool shaken = motion_poll_shake(now_ms);  // every frame, so an old shake can't turn up later
     app_frame(touched, x, y, shaken, now_ms);
 
-    // Sleep for what's left of the frame, so the rate stays steady.
-    const int64_t work_us = esp_timer_get_time() - start_us;
-    report(start_us, work_us);
-    const int32_t rest_ms = FRAME_PERIOD_MS - (int32_t)(work_us / 1000);
-    vTaskDelay(pdMS_TO_TICKS(rest_ms > 2 ? rest_ms : 2));
+    // Sleep until the next frame is due. Counting from when this one was due,
+    // not from now, keeps small delays from adding up; after a long one, start
+    // over instead of rushing to catch up.
+    report(start_us, esp_timer_get_time() - start_us);
+    if (xTaskGetTickCount() - frame > pdMS_TO_TICKS(2 * FRAME_PERIOD_MS)) frame = xTaskGetTickCount();
+    if (!xTaskDelayUntil(&frame, pdMS_TO_TICKS(FRAME_PERIOD_MS))) vTaskDelay(1);
   }
 }

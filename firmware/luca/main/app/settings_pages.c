@@ -24,7 +24,7 @@ void settings_open(set_page_t page, uint32_t now_ms) {
 static void settings_refresh(void) {
   if (lvgl_port_lock(0)) {
     view_apply_theme();
-    ui_settings_show(app.set_page, &app.settings, board_charging());
+    ui_settings_show(app.set_page, &app.settings, board_on_computer());
     lvgl_port_unlock();
   }
 }
@@ -51,7 +51,7 @@ void set_brightness(int brightness, uint32_t now_ms) {
 // One frame of an open settings page.
 void settings_touch(bool touched, int x, gesture_type_t g, uint32_t now_ms) {
   static uint32_t repeat_ms;  // when a held arrow steps again; 0 if none is held
-  static bool dragging, was_charging;
+  static bool dragging, was_plugged;
   if (touched) app.settings_used_ms = now_ms;
 
   // Only a touch that lands on the slider moves it, so swipes still work.
@@ -100,7 +100,16 @@ void settings_touch(bool touched, int x, gesture_type_t g, uint32_t now_ms) {
   }
 
   if (app.set_page == SET_VOICE && g == GESTURE_TAP) {
-    app.settings.listen = !app.settings.listen;
+    const int choice = ui_voice_at(app.gesture.press_x, app.gesture.press_y);
+    if (choice >= 0) {
+      app.settings.listen = (uint8_t)choice;
+      sound_play(&SND_TAP);
+    }
+  }
+
+  if (app.set_page == SET_QUIET && g == GESTURE_TAP) {
+    app.settings.quiet = !app.settings.quiet;
+    speaker_set_quiet(app.settings.quiet);
     sound_play(&SND_TAP);
   }
 
@@ -115,8 +124,8 @@ void settings_touch(bool touched, int x, gesture_type_t g, uint32_t now_ms) {
     }
   }
 
-  if (board_charging() != was_charging) {
-    was_charging = !was_charging;
+  if (board_on_computer() != was_plugged) {
+    was_plugged = !was_plugged;
     settings_refresh();
   }
   if (!touched && now_ms - app.settings_used_ms >= SETTINGS_IDLE_MS) settings_open(SET_NONE, now_ms);

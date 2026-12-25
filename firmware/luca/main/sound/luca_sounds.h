@@ -56,6 +56,14 @@ static const luca_note_t NOTES_PAUSE[] = {
 static const luca_note_t NOTES_RESUME[] = {
     {784.0f, 1047.0f, 120, 0, 0.55f, 0.0f, 0.0f},
 };
+static const luca_note_t NOTES_CHIME[] = {
+    {1047.0f, 1047.0f, 160, 40, 0.4f, 0.0f, 0.0f},
+    {1319.0f, 1319.0f, 160, 40, 0.4f, 0.0f, 0.0f},
+    {1568.0f, 1568.0f, 420, 0, 0.45f, 0.0f, 0.0f},
+};
+static const luca_note_t NOTES_NO_WIFI[] = {
+    {330.0f, 220.0f, 360, 0, 0.6f, 0.0f, 0.0f},
+};
 static const luca_note_t NOTES_TIME_IS_UP[] = {
     {0.0f, 0.0f, 100, 0, 0.0f, 0.0f, 0.0f},
     {1047.0f, 1047.0f, 95, 20, 0.7f, 0.0f, 0.0f},
@@ -83,6 +91,17 @@ static const luca_note_t NOTES_DICE[] = {
     {523.0f, 392.0f, 70, 30, 0.8f, 0.0f, 0.0f},
     {1047.0f, 1047.0f, 160, 0, 0.65f, 0.0f, 0.0f},
 };
+// Two gentle calls, then a breath: exactly ALARM_CYCLE_MS.
+#define ALARM_CYCLE_MS 2400
+static const luca_note_t NOTES_ALARM[] = {
+    {784.0f, 784.0f, 150, 30, 0.8f, 0.0f, 0.0f},
+    {1047.0f, 1047.0f, 150, 30, 0.85f, 0.0f, 0.0f},
+    {1319.0f, 1319.0f, 150, 30, 0.9f, 0.0f, 0.0f},
+    {1568.0f, 1568.0f, 260, 200, 0.95f, 0.0f, 0.0f},
+    {1319.0f, 1319.0f, 150, 30, 0.9f, 0.0f, 0.0f},
+    {1568.0f, 1568.0f, 150, 30, 0.95f, 0.0f, 0.0f},
+    {2093.0f, 2093.0f, 340, 700, 0.95f, 0.0f, 0.0f},
+};
 
 static const luca_sound_t SND_PAT_A = LUCA_SOUND(NOTES_PAT_A);
 static const luca_sound_t SND_PAT_B = LUCA_SOUND(NOTES_PAT_B);
@@ -94,6 +113,9 @@ static const luca_sound_t SND_TAP = LUCA_SOUND(NOTES_TAP);
 static const luca_sound_t SND_FOCUS_START = LUCA_SOUND(NOTES_FOCUS_START);
 static const luca_sound_t SND_PAUSE = LUCA_SOUND(NOTES_PAUSE);
 static const luca_sound_t SND_RESUME = LUCA_SOUND(NOTES_RESUME);
+static const luca_sound_t SND_CHIME = LUCA_SOUND(NOTES_CHIME);
+static const luca_sound_t SND_NO_WIFI = LUCA_SOUND(NOTES_NO_WIFI);
 static const luca_sound_t SND_TIME_IS_UP = LUCA_SOUND(NOTES_TIME_IS_UP);
 static const luca_sound_t SND_BREAK_OVER = LUCA_SOUND(NOTES_BREAK_OVER);
 static const luca_sound_t SND_DICE = LUCA_SOUND(NOTES_DICE);
+static const luca_sound_t SND_ALARM = LUCA_SOUND(NOTES_ALARM);

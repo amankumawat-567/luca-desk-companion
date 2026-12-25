@@ -1,0 +1,32 @@
+# How Render runs Luca's helper. In Render: New > Blueprint, choose this
+# repository, and it asks for the values marked sync: false. See helper/README.md.
+services:
+  - type: web
+    name: luca-helper
+    runtime: docker
+    plan: free
+    region: singapore
+    rootDir: helper
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass  # only after the tests in .github/workflows
+    envVars:
+      - key: DEVICE_TOKEN
+        sync: false
+      - key: OWNER_TOKEN
+        sync: false
+      - key: LINK_SECRET
+        sync: false
+      - key: GOOGLE_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: TAVILY_API_KEY
+        sync: false
+      - key: COMPOSIO_API_KEY
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
