@@ -68,6 +68,8 @@ void app_main(void) {
   ESP_LOGI(TAG, "speaker=%d motion=%d", speaker, motion);
   wifi_time_init();
 
+  // Above the fetching of songs, which keeps this core busy for seconds, and below the voice.
+  vTaskPrioritySet(NULL, 3);
   TickType_t frame = xTaskGetTickCount();
   while (1) {
     const int64_t start_us = esp_timer_get_time();

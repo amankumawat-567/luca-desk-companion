@@ -324,8 +324,8 @@ bool song_open(const char *id, uint32_t from_ms, void (*says)(music_state_t)) {
   s->ahead = xStreamBufferCreateStatic(AHEAD_BYTES, 1, s->ahead_bytes, &s->ahead_itself);
   s->gone = xSemaphoreCreateCounting(2, 0);
   if (s->ahead && s->gone) {
-    // Below the wake word, and away from the main loop, like the player for stations.
-    if (xTaskCreatePinnedToCoreWithCaps(fetcher_task, "song-get", 10240, NULL, 3, &s->fetcher, 0, MALLOC_CAP_SPIRAM) != pdPASS) s->fetcher = NULL;
+    // Below the wake word and the main loop, like the player for stations.
+    if (xTaskCreatePinnedToCoreWithCaps(fetcher_task, "song-get", 10240, NULL, 2, &s->fetcher, 0, MALLOC_CAP_SPIRAM) != pdPASS) s->fetcher = NULL;
     if (s->fetcher && xTaskCreatePinnedToCoreWithCaps(player_task, "song-play", 6144, NULL, 3, &s->player, 1, MALLOC_CAP_SPIRAM) != pdPASS) s->player = NULL;
   }
   if (s->player) return true;

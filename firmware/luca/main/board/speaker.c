@@ -45,6 +45,7 @@ static volatile bool s_voice_playing, s_voice_stop;
 static volatile float s_voice_level;
 
 void speaker_set_volume(int volume) { s_volume = volume; }
+bool speaker_deafens(void) { return s_volume > 5; }
 static volatile bool s_quiet;
 void speaker_set_quiet(bool quiet) { s_quiet = quiet; }
 bool speaker_playing(void) { return s_sound_playing; }

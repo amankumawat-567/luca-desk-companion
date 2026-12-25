@@ -122,7 +122,7 @@ Choose Talk on the Voice page in settings, say “Hey Luca” and carry on.
 | “Give me my morning brief” | Works on it in the background, with a dot for each step, and tells you when it is done |
 | “What do you remember about me?”, “Forget everything” | Tells you, or forgets once you say yes |
 
-Talk over Luca, or tap, to stop it speaking. Swipe to end the chat. It also ends after 8 seconds of quiet, or after 1 if music is waiting to go on. If something needs your yes, the question shows on screen.
+Talk over Luca, or tap, to stop it speaking. Above half volume only a tap works: Luca is too loud to hear you. Swipe to end the chat. It also ends after 8 seconds of quiet, or after 1 if music is waiting to go on. If something needs your yes, the question shows on screen.
 
 Plugged into a computer, Luca stays connected and answers in a second or two. Otherwise it joins Wi-Fi after hearing its name, which takes 3 to 4 seconds more. If Wi-Fi or the helper is missing, everything on Luca itself carries on.
 

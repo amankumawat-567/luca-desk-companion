@@ -20,7 +20,7 @@ static const char *TAG = "luca-talk";
 #define HZ 16000
 #define KEEP_BYTES (HZ * 2 * 8)          // 8s while the helper is being reached
 #define FRAME_BYTES (HZ * 2 * 40 / 1000)  // what is sent at once
-#define BEFORE_CHUNKS 30                  // 300ms: the end of its name
+#define BEFORE (HZ * 3 / 10)              // 300ms: the end of its name
 #define ECHO_MS 250                       // Luca's own voice, after it stops; without the canceller
 #define KEPT_FRAMES 16                    // 0.5s: what you said before Luca noticed
 #define LOUDER 4                          // the microphones are turned down by this much
@@ -64,7 +64,8 @@ static void hear_you(const int16_t *left, const int16_t *own) {
     talk_over_again(&over);
     count = 0;
   }
-  const bool you = talk_over_hear(&over, left, own, ECHO_FRAME);
+  const bool deaf = speaker_deafens();
+  const bool you = talk_over_hear(&over, left, own, ECHO_FRAME) && !deaf;
   int16_t *now = kept[count++ % KEPT_FRAMES];
   talk_louder(left, now, ECHO_FRAME);
   if (hold && !you) {
@@ -72,7 +73,7 @@ static void hear_you(const int16_t *left, const int16_t *own) {
     return;
   }
   // Also when it had just finished by itself, and you had already begun.
-  if (hold || (holding && talk_over_maybe(&over))) {
+  if (hold || (holding && !deaf && talk_over_maybe(&over))) {
     if (hold) {
       ESP_LOGI(TAG, "you talk over it");
       through = s_cut_in = true;  // first, so that none of this is sent before the helper knows
@@ -88,32 +89,31 @@ static void hear_you(const int16_t *left, const int16_t *own) {
 }
 
 void talk_hear(const int16_t *samples, const int16_t *own, size_t count, bool name) {
-  EXT_RAM_BSS_ATTR static int16_t before[BEFORE_CHUNKS][MIC_CHUNK];
-  static int at;
+  EXT_RAM_BSS_ATTR static int16_t before[BEFORE];
+  static size_t at;
   static TickType_t spoke_at;
-  if (!s_mic || count != MIC_CHUNK) return;
+  if (!s_mic || count > ECHO_FRAME) return;
   const bool playing = speaker_playing() || talk_speaking();
   const TickType_t now = xTaskGetTickCount();
   if (playing) spoke_at = now;
-  int16_t *newest = before[at];
-  talk_louder(samples, newest, MIC_CHUNK);
-  at = (at + 1) % BEFORE_CHUNKS;
+  EXT_RAM_BSS_ATTR static int16_t louder[ECHO_FRAME];
+  talk_louder(samples, louder, count);
+  for (size_t i = 0; i < count; i++) {
+    before[at] = louder[i];
+    at = (at + 1) % BEFORE;
+  }
   if (name && s_allowed && !s_recording) {
     s_recording = true;  // first, or the main loop throws this away
-    for (int i = 0; i < BEFORE_CHUNKS; i++) {
-      xStreamBufferSend(s_mic, before[(at + i) % BEFORE_CHUNKS], sizeof(before[0]), 0);
-    }
-    echo_again();
+    xStreamBufferSend(s_mic, before + at, (BEFORE - at) * sizeof(*before), 0);
+    xStreamBufferSend(s_mic, before, at * sizeof(*before), 0);
     return;
   }
   if (!s_recording) return;
-  if (!echo_ready()) {
-    if (s_ready && (playing || now - spoke_at < pdMS_TO_TICKS(ECHO_MS))) return;  // it would hear itself
-    xStreamBufferSend(s_mic, newest, sizeof(before[0]), 0);
-    return;
+  if (echo_ready()) {
+    hear_you(samples, own);
+  } else if (!s_ready || (!playing && now - spoke_at >= pdMS_TO_TICKS(ECHO_MS))) {  // or it would hear itself
+    xStreamBufferSend(s_mic, louder, count * sizeof(*louder), 0);
   }
-  const int16_t *left, *was;
-  if (echo_take_out(samples, own, count, &left, &was)) hear_you(left, was);
 }
 
 bool talk_take_cut_in(void) {

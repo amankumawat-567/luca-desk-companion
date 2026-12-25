@@ -11,7 +11,6 @@
 bool echo_start(void);  // 9 KB of fast memory and 100 KB of slow, until echo_stop()
 void echo_stop(void);
 bool echo_ready(void);
-void echo_again(void);  // what comes next does not follow on what came before
 
 // Feeds in sound as microphone_read() gives it. Now and then a frame is full:
 // then `left` is what is not Luca, ECHO_FRAME samples, and `was` what Luca

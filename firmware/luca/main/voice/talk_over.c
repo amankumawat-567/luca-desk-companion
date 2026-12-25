@@ -7,10 +7,10 @@
 // at half its volume, and up to 70 while the canceller still learns.
 #define LEAST 50.0f
 #define ABOVE_NOISE 4.0f
-#define OF_OWN 0.03f     // what may be left of Luca's voice: measured, 0.02 at most
+#define OF_OWN 0.03f     // what may be left of Luca's voice: measured, 0.02 at most, up to speaker_deafens()
 #define OWN_FADES 0.85f  // per frame: the room rings on
 #define NEED 4           // loud frames out of the last TALK_OVER_FRAMES: a short word, but not a clap
-#define LEARNS 60        // frames of its own voice, about 2s
+#define LEARNS 60        // frames of its own voice, about 2s, that were taken out well
 
 static float loudness(const int16_t *s, size_t count) {
   float sum = 0;
@@ -27,9 +27,9 @@ void talk_over_again(talk_over_t *t) { t->loud = 0; }
 bool talk_over_hear(talk_over_t *t, const int16_t *left, const int16_t *own, size_t count) {
   const float mine = loudness(own, count), rest = loudness(left, count);
   t->own = fmaxf(mine, t->own * OWN_FADES);
-  if (mine > LEAST && t->warm < LEARNS) t->warm++;
   const float limit = fmaxf(fmaxf(LEAST, ABOVE_NOISE * t->noise), OF_OWN * t->own);
   const bool loud = rest > limit;
+  if (mine > LEAST && t->warm < LEARNS) t->warm = loud ? t->warm / 2 : t->warm + 1;
   // A noise that stays, half a minute long, becomes the room.
   if (t->own < LEAST) t->noise += (rest - t->noise) * (loud ? 0.001f : 0.05f);
   t->loud = t->loud << 1 | (loud && (t->warm >= LEARNS || t->own < LEAST));  // nothing to learn from a silent Luca

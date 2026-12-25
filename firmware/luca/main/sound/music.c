@@ -107,9 +107,9 @@ static bool start(void) {
   }
   esp_player_set_event_cb(s_player, on_event, NULL);
   // Opening a song keeps a core busy for a quarter of a second. Below the wake
-  // word, and away from the main loop, nobody notices.
+  // word and the main loop, nobody notices.
   esp_player_task_config_t tasks = {
-      .extractor = {.stack = 5120, .prio = 3, .core = 0, .stack_in_ext = true},
+      .extractor = {.stack = 5120, .prio = 2, .core = 0, .stack_in_ext = true},
       .audio_decoder = {.stack = 5120, .prio = 3, .core = 1, .stack_in_ext = true},
       .audio_render = {.stack = 5120, .prio = 3, .core = 1, .stack_in_ext = true}};
   if (esp_player_set_task_config(s_player, &tasks) != ESP_PLAYER_ERR_OK) ESP_LOGW(TAG, "tasks left as they were");
@@ -176,7 +176,7 @@ static void music_task(void *arg) {
 static bool change(char *url) {
   if (!s_task) {
     s_lock = xSemaphoreCreateMutex();
-    if (!s_lock || xTaskCreatePinnedToCoreWithCaps(music_task, "music", 5120, NULL, 3, &s_task, 0, MALLOC_CAP_SPIRAM) != pdPASS) {
+    if (!s_lock || xTaskCreatePinnedToCoreWithCaps(music_task, "music", 5120, NULL, 2, &s_task, 0, MALLOC_CAP_SPIRAM) != pdPASS) {
       free(url);
       s_task = NULL;
       return false;

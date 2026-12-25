@@ -16,7 +16,6 @@ static aec_handle_t *s_aec;
 static int16_t *s_in, *s_own, *s_left, *s_last;  // a frame each
 static int s_rings;
 static size_t s_have;
-static bool s_old;  // the canceller is a frame late: its next one is from before
 
 static int16_t *frame(void) { return heap_caps_aligned_calloc(16, ECHO_FRAME, sizeof(int16_t), MALLOC_CAP_SPIRAM); }
 
@@ -45,11 +44,6 @@ void echo_stop(void) {
 }
 
 bool echo_ready(void) { return s_aec != NULL; }
-
-void echo_again(void) {
-  s_have = 0;
-  s_old = true;
-}
 
 // The canceller learns all the time, so it only runs while there is something
 // of Luca's to learn from: from your voice alone it unlearns the room, and then
@@ -83,8 +77,7 @@ bool echo_take_out(const int16_t *samples, const int16_t *own, size_t count, con
     take_out();
     *left = s_left;
     *was = s_own;
-    full = !s_old;
-    s_old = false;
+    full = true;
   }
   return full;
 }

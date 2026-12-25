@@ -8,9 +8,9 @@
 
 bool talk_init(void);
 
-// From the voice task, every 10ms, what microphone_read() gave. `name`: Luca's
-// name was just said, so keep this, a little of what came before, and all that
-// follows.
+// From the voice task: an ECHO_FRAME with Luca's own sound taken out, or, without
+// the canceller, what microphone_read() gave. `name`: Luca's name was just said,
+// so keep this, a little of what came before, and all that follows.
 void talk_hear(const int16_t *samples, const int16_t *own, size_t count, bool name);
 void talk_louder(const int16_t *samples, int16_t *out, size_t count);  // the microphones are turned down
 void talk_allow(bool on);  // whether its name starts that at all

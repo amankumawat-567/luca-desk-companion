@@ -12,6 +12,7 @@
 bool speaker_init(void);  // also starts the bus the microphones use
 void speaker_set_quiet(bool quiet);  // only sound_play_at() is heard
 void speaker_set_volume(int volume);  // 0..VOLUME_MAX
+bool speaker_deafens(void);  // so loud that it distorts, and can't be told from you (measured): only a tap stops Luca then
 
 // Never blocks. Cuts off the sound before it, but not music.
 void sound_play(const luca_sound_t *snd);

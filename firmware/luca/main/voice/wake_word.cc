@@ -3,7 +3,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <new>
-#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "frontend.h"
 #include "frontend_util.h"
@@ -27,7 +26,9 @@ extern "C" const uint8_t wake_word_model[];
 using Ops = tflite::MicroMutableOpResolver<20>;
 
 static FrontendState s_frontend;
-static uint8_t *s_arena, *s_variables;
+// Set aside for good: after Wi-Fi setup no piece of the heap is large enough.
+// Never in PSRAM: the model runs 33 times a second.
+alignas(16) static uint8_t s_arena[ARENA_BYTES], s_variables[VARIABLES_BYTES];
 static tflite::MicroInterpreter *s_interpreter;
 static int s_slices;  // waiting in the input
 static uint8_t s_recent[WAKE_WORD_WINDOW];
@@ -77,10 +78,6 @@ static bool model_start(void) {
   const Ops *resolver = ops();
   if (!resolver || model->version() != TFLITE_SCHEMA_VERSION) return false;
 
-  // Never in PSRAM: the model runs 33 times a second.
-  s_arena = (uint8_t *)heap_caps_aligned_alloc(16, ARENA_BYTES, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-  s_variables = (uint8_t *)heap_caps_aligned_alloc(16, VARIABLES_BYTES, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-  if (!s_arena || !s_variables) return false;
   tflite::MicroAllocator *allocator = tflite::MicroAllocator::Create(s_variables, VARIABLES_BYTES);
   tflite::MicroResourceVariables *variables = tflite::MicroResourceVariables::Create(allocator, 20);
   s_interpreter = new (std::nothrow) tflite::MicroInterpreter(model, *resolver, s_arena, ARENA_BYTES, variables);
@@ -113,9 +110,6 @@ bool wake_word_start(void) {
 void wake_word_stop(void) {
   delete s_interpreter;
   s_interpreter = nullptr;
-  heap_caps_free(s_arena);
-  heap_caps_free(s_variables);
-  s_arena = s_variables = nullptr;
   FrontendFreeStateContents(&s_frontend);
   s_frontend = {};
 }
