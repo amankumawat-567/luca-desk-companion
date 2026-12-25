@@ -33,6 +33,7 @@ static TaskHandle_t s_task;
 #define MUSIC_WAIT_MS 2500
 static StreamBufferHandle_t s_music;
 static volatile bool s_music_on, s_music_ending, s_music_dry, s_music_fed, s_hush, s_hold, s_flowing;
+static volatile bool s_music_old;  // the last song's end is still in the buffer
 static volatile uint32_t s_music_pieces;  // of 4ms, that came out
 static beat_t s_beat;
 static volatile uint32_t s_gaps;
@@ -102,6 +103,11 @@ bool speaker_music_write(const int16_t *pairs, size_t bytes) {
   const uint8_t *from = (const uint8_t *)pairs;
   while (bytes > 0) {
     if (!s_music_on) return false;
+    if (s_music_old) {  // or this would go with it
+      xTaskNotifyGive(s_task);
+      vTaskDelay(pdMS_TO_TICKS(5));
+      continue;
+    }
     s_music_fed = true;
     const size_t sent = xStreamBufferSend(s_music, from, bytes, pdMS_TO_TICKS(100));
     from += sent;
@@ -135,6 +141,7 @@ bool speaker_music(bool on) {
   s_music_ending = s_music_dry = s_music_fed = false;
   s_music_since = xTaskGetTickCount();
   if (on) s_beat.hops = s_music_pieces = 0;
+  if (on) s_music_old = true;
   s_music_on = on;
   xTaskNotifyGive(s_task);
   return true;
@@ -226,6 +233,13 @@ static bool next_music(int16_t out[MIX_FRAMES * 2], bool *held) {
   if (!s_music_on) {
     if (flowing || filling) xStreamBufferReset(s_music);
     return flowing = filling = false;
+  }
+  // Not only above: a writer that waits for room keeps the buffer from being
+  // emptied. By now the last song's is gone, and the next one's waits for this.
+  if (s_music_old) {
+    flowing = filling = false;
+    if (xStreamBufferReset(s_music) != pdPASS) return false;
+    s_music_old = false;
   }
   // Starts once there is a little in hand, then plays until it runs dry.
   const size_t have = xStreamBufferBytesAvailable(s_music);

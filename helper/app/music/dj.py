@@ -16,6 +16,14 @@ START_WITHIN_S = 9.5  # Luca itself gives up after 8
 MOST_SKIPS = 3  # in a row, before giving up
 MOST_SONG_SKIPS = 2  # then a station takes over
 
+WHY = {
+    "robot": "YouTube takes Luca for a robot just now",
+    "unavailable": "YouTube does not let that one be played on Luca",
+    "refused": "YouTube stopped sending it",
+    "network": "YouTube could not be reached",
+    "slow": "it took too long to arrive",
+}
+
 Send = Callable[[FromHelper], Awaitable[None]]
 Kind = Literal["station", "style", "song", "artist", "album"]
 
@@ -41,6 +49,8 @@ class Dj:
         self._at = 0
         self._skips = 0
         self._asked_for = ""
+        self._why = ""
+        self._failed = False  # what you asked for was found, but did not play
         self._opening: tuple[str, asyncio.Future[bool]] | None = None
         self._wish = 0  # goes up with everything you ask for, so older work can tell it is late
         self._ahead: set[asyncio.Task[None]] = set()
@@ -49,9 +59,15 @@ class Dj:
     def has_songs(self) -> bool:
         return self._songs is not None
 
+    @property
+    def has_more_like_it(self) -> bool:
+        """After a song that would not play, next() can find others."""
+        return bool(self._queue) and self._failed
+
     async def play(self, query: str, kind: Kind, send: Send, style: Style | None = None) -> str:
         """Raises MusicFailed if nothing could be played. The style is what you know of the first one."""
         self._wish += 1
+        self._failed = False
         try:
             if kind == "station" or kind == "style":
                 queue: list[Station | Song] = [*await self._radio.find(query, kind)]
@@ -70,7 +86,7 @@ class Dj:
         elif isinstance(queue[0], Station) and style:
             self._styles = {e.id: style for e in queue}  # for those whose tags say nothing
         self._sort(songs)
-        return await self._until_one_plays(send)
+        return await self._until_one_plays(send, or_another=kind != "song")
 
     def _sort(self, songs: list[Song]) -> None:
         """Finds the styles meanwhile. A song that starts before has the ordinary music face."""
@@ -127,13 +143,15 @@ class Dj:
             queue += new
             self._sort(new)
 
-    async def _until_one_plays(self, send: Send) -> str:
+    async def _until_one_plays(self, send: Send, or_another: bool = True) -> str:
+        """or_another: if the first one fails, others may play in its place without a word."""
         wish = self._wish
         while True:
             entry = self._queue[self._at]
             self._opening = (entry.id, asyncio.get_running_loop().create_future())
             mine = self._opening
             playing = False
+            self._why = "slow"
             try:
                 if wish == self._wish:
                     await self._open(entry, send)
@@ -149,12 +167,13 @@ class Dj:
                 return entry.title
             if wish != self._wish:
                 raise MusicFailed("Something else was asked for.")
-            if not await self._skip(entry):
+            if not or_another or not await self._skip(entry):
                 await send(MusicControl(action="stop"))  # it may still be trying
+                self._failed = isinstance(entry, Song)
                 raise MusicFailed(
                     "The stations for that would not play."
                     if isinstance(entry, Station)
-                    else "YouTube is not giving songs now. Offer a station with that kind of music."
+                    else f"{entry.title} would not play: {WHY.get(self._why, 'YouTube did not give it')}."
                 )
 
     async def _open(self, entry: Station | Song, send: Send) -> None:
@@ -186,6 +205,7 @@ class Dj:
         if event.name == "paused":
             self._wish += 1  # paused or stopped: nothing should start by itself now
         if self._opening and self._opening[0] == event.track_id and not self._opening[1].done():
+            self._why = event.why
             self._opening[1].set_result(event.name == "started")
             return
         if event.name == "paused":

@@ -115,6 +115,7 @@ class MusicEvent(Message):
     name: Literal["started", "paused", "ended", "failed"]
     track_id: Short
     at: float = 0
+    why: str = ""  # a song failed: robot, unavailable, refused, network or slow
 
 
 FromLuca = Annotated[

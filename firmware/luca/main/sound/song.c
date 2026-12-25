@@ -62,6 +62,7 @@ typedef struct {
 } song_t;
 
 static song_t *s;
+static const char *volatile s_why;
 static char *s_visitor;  // YouTube's name for this visit; lasts from song to song
 #define VISITOR_BYTES 600
 
@@ -107,7 +108,10 @@ static bool new_visitor(esp_http_client_handle_t web) {
   post(web, "visitor_id", "");
   const char *v = strstr((char *)s->work, KEY);
   const char *end = v ? strchr(v += sizeof(KEY) - 1, '"') : NULL;
-  if (!end || end - v >= VISITOR_BYTES || memchr(v, '\\', end - v)) return false;
+  if (!end || end - v >= VISITOR_BYTES || memchr(v, '\\', end - v)) {
+    s_why = "network";
+    return false;
+  }
   memcpy(s_visitor, v, end - v);
   s_visitor[end - v] = 0;
   return true;
@@ -119,7 +123,9 @@ static bool ask(esp_http_client_handle_t web) {
   const int n = post(web, "player", more);
   const char *answer = (const char *)s->work;
   if (song_address(answer, s->url, sizeof(s->url), &s->size)) return true;
-  if (!s->quit) ESP_LOGW(TAG, "no address (%d bytes%s)", n, strstr(answer, "LOGIN_REQUIRED") ? ", taken for a robot" : "");
+  const bool robot = strstr(answer, "LOGIN_REQUIRED");
+  s_why = robot ? "robot" : strstr(answer, "playabilityStatus") ? "unavailable" : "network";
+  if (!s->quit) ESP_LOGW(TAG, "no address (%d bytes%s)", n, robot ? ", taken for a robot" : "");
   return false;
 }
 
@@ -152,6 +158,7 @@ static bool next_piece(void) {
     if (code) {  // no longer welcome with this link; a new one goes on from here
       ESP_LOGW(TAG, "refused (%d) at %lu", code, (unsigned long)s->at);
       const uint32_t was = s->size;
+      s_why = "refused";
       if (!look_up(true) || s->size != was) return false;
     } else {
       vTaskDelay(pdMS_TO_TICKS(300 * s->tries));
@@ -314,8 +321,11 @@ static void player_task(void *arg) {
   vTaskSuspend(NULL);
 }
 
+const char *song_why(void) { return s_why; }
+
 bool song_open(const char *id, uint32_t from_ms, void (*says)(music_state_t)) {
   song_close();
+  s_why = NULL;
   if (!s_visitor && !(s_visitor = heap_caps_calloc(1, VISITOR_BYTES, MALLOC_CAP_SPIRAM))) return false;
   if (!(s = heap_caps_calloc(1, sizeof(*s), MALLOC_CAP_SPIRAM))) return false;
   strlcpy(s->id, id, sizeof(s->id));

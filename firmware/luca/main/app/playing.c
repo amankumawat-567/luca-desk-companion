@@ -48,6 +48,8 @@ static uint32_t place_ms(void) {  // in the song
   return s.is_song ? s.from_ms + (s.phase == PLAYING_ON ? speaker_music_ms() : 0) : 0;
 }
 
+static const char *s_why;  // it failed
+
 static void tell(const char *what) {
   if (!s.id[0]) return;
   cJSON *m = cJSON_CreateObject();
@@ -55,6 +57,7 @@ static void tell(const char *what) {
   cJSON_AddStringToObject(m, "name", what);
   cJSON_AddStringToObject(m, "track_id", s.id);
   cJSON_AddNumberToObject(m, "at", place_ms() / 1000);
+  if (s_why && !strcmp(what, "failed")) cJSON_AddStringToObject(m, "why", s_why);
   talking_tell(m);
 }
 
@@ -132,13 +135,15 @@ bool playing_stop(uint32_t now_ms) {
 
 static void lost(uint32_t now_ms) {
   s.from_ms = place_ms();
+  const char *why = music_why();
+  s_why = !s.is_song ? NULL : why ? why : "slow";
   music_stop();
   if (!wifi_joined()) {
     ESP_LOGW(TAG, "waiting for Wi-Fi");
     open_soon(now_ms);
     return;
   }
-  ESP_LOGW(TAG, "failed");
+  ESP_LOGW(TAG, "failed: %s", s_why ? s_why : "");
   phase(PLAYING_LOST, now_ms);
   tell("failed");
 }

@@ -262,9 +262,10 @@ class MusicArgs(Args):
     instead: str = Field(
         default="",
         max_length=40,
-        description="For song, artist and album: radio like it, should the song not be had. For Indian music "
-        "one of hindi, bollywood, punjabi, tamil, telugu; hindi unless you are sure the song is in another "
-        "language, and never from the artist's surname. Else a genre, such as rock, pop or jazz",
+        description="For song, artist and album: radio like it, to offer should the song not be had. "
+        "For Indian music one of hindi, bollywood, punjabi, tamil, telugu; hindi unless you are sure the "
+        "song is in another language, and never from the artist's surname. Else a genre, such as rock, pop "
+        "or jazz",
     )
     sounds: Style | Literal[""] = Field(
         default="",
@@ -285,25 +286,19 @@ def music(dj: Dj) -> Tool[MusicArgs]:
             if args.action == "next":
                 playing = await dj.next(around.send)
             else:
-                try:
-                    playing = await dj.play(
-                        args.query.strip() or "pop", args.kind, around.send, args.sounds or None
-                    )
-                except MusicFailed as e:
-                    if args.kind in ("station", "style"):
-                        raise
-                    if not args.instead.strip():
-                        raise ToolFailed(
-                            f"{e} Call music again now, without asking, with kind style and a genre like it."
-                        ) from e
-                    station = await dj.play(args.instead.strip(), "style", around.send, args.sounds or None)
-                    around.end_soon()
-                    return (
-                        f"The song could not be had, so radio like it plays instead: {station}. Say both in "
-                        "one short sentence, and nothing else: the music waits for you."
-                    )
+                playing = await dj.play(
+                    args.query.strip() or "pop", args.kind, around.send, args.sounds or None
+                )
         except MusicFailed as e:
-            raise ToolFailed(str(e)) from e
+            if args.kind in ("station", "style") and args.action == "play":
+                raise ToolFailed(str(e)) from e
+            # Another song first, and radio if there is none, or if that failed too.
+            radio = f"kind style and query {args.instead.strip() or 'a genre like it'}"
+            similar = "action next" if args.action == "play" and dj.has_more_like_it else radio
+            raise ToolFailed(
+                f"{e} Nothing plays now. Say that it could not be played and why, in one short sentence, and "
+                f"ask if you should play something similar. Only after a yes, call music with {similar}."
+            ) from e
         around.end_soon()
         return f"Playing now: {playing}. Say so in a few words, and nothing else: the music waits for you."
 

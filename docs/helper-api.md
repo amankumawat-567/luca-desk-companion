@@ -149,7 +149,7 @@ Plain sound first, because it is simpler: about 1.9 MB a minute up and 2.9 MB a 
 | `tool.result` | A tool finished on Luca | `call`, `ok`, `text` |
 | `confirm.answer` | You tapped Yes or No | `confirm`, `yes` |
 | `event` | A timer ended, an alarm was missed, many pats | `name`, `data` |
-| `music.event` | `started`, `paused`, `ended` or `failed` | `name`, `track_id`, `at` |
+| `music.event` | `started`, `paused`, `ended` or `failed` | `name`, `track_id`, `at`; and `why` when a song failed: `robot`, `unavailable`, `refused`, `network` or `slow` |
 
 ### From the helper
 

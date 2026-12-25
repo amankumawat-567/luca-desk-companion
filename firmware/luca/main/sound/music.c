@@ -198,6 +198,8 @@ bool music_play(const char *url) {
   return copy && change(copy);
 }
 
+const char *music_why(void) { return song_why(); }
+
 void music_stop(void) {
   if (s_task && s_state != MUSIC_OFF) change(NULL);
 }

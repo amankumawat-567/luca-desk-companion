@@ -116,10 +116,12 @@ async def test_a_dead_song_is_skipped_and_two_end_in_a_station() -> None:
     assert luca.sent[0:3] == dead("a", "b", "c").split() and luca.sent[3:5] == ["stop", "a"]
 
 
-async def test_a_dead_song_in_a_chat_is_told() -> None:
+async def test_a_dead_song_in_a_chat_is_told_and_nothing_else_plays_unasked() -> None:
     dj, _ = dj_with()
-    with pytest.raises(MusicFailed, match="Offer a station"):
-        await dj.play("a", "song", FakeLuca(dj, broken=dead("a", "a-")).send)
+    luca = FakeLuca(dj, broken=dead("a"), why="robot")
+    with pytest.raises(MusicFailed, match="A Song by Xi would not play: YouTube takes Luca for a robot"):
+        await dj.play("a", "song", luca.send)
+    assert luca.sent[1:] == ["stop"]
 
 
 async def test_a_stop_while_more_songs_are_being_found_counts() -> None:
@@ -141,20 +143,34 @@ async def test_a_stop_while_more_songs_are_being_found_counts() -> None:
     assert ids(luca) == ["a"]
 
 
-async def test_radio_like_it_when_a_song_cannot_be_had() -> None:
-    dj, _ = dj_with()
-    luca = FakeLuca(dj, broken=dead("a", "a-"))
-
+async def test_something_similar_is_offered_when_a_song_cannot_be_had() -> None:
     class Around:
-        send = staticmethod(luca.send)
+        def __init__(self, luca: FakeLuca) -> None:
+            self.send = luca.send
 
         def end_soon(self) -> None: ...
 
-    tool = music(dj)
-    args = tool.args(action="play", query="a", kind="song", instead="bollywood")
-    assert "BOLLYWOOD" in await tool.run(args, Around())  # type: ignore[arg-type]
-    with pytest.raises(ToolFailed):
-        await tool.run(tool.args(action="play", query="a", kind="song"), Around())  # type: ignore[arg-type]
+    async def ask(dj: Dj, luca: FakeLuca, **args: Any) -> str:
+        tool = music(dj)
+        return await tool.run(tool.args(**args), Around(luca))  # type: ignore[arg-type]
+
+    wish = {"action": "play", "query": "a", "kind": "song", "instead": "bollywood"}
+    dj, _ = dj_with()
+    luca = FakeLuca(dj, broken=dead("a"))
+    with pytest.raises(ToolFailed, match=r"ask if you should .* similar.*action next"):
+        await ask(dj, luca, **wish)
+    assert "Like it" in await ask(dj, luca, action="next")
+    # The similar ones fail too, or the song was never found: then radio is offered.
+    dj, _ = dj_with()
+    luca = FakeLuca(dj, broken=dead("a", "a-", "a--"))
+    with pytest.raises(ToolFailed, match="action next"):
+        await ask(dj, luca, **wish)
+    with pytest.raises(ToolFailed, match="kind style"):
+        await ask(dj, luca, action="next", instead="bollywood")
+    dj, service = dj_with()
+    service.search = lambda *a, **k: []  # type: ignore[method-assign]
+    with pytest.raises(ToolFailed, match=r"Nothing was found.*query bollywood"):
+        await ask(dj, FakeLuca(dj), **wish)
 
 
 def test_a_stations_tags_pick_its_face() -> None:

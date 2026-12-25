@@ -104,7 +104,8 @@ class FakeRadio(Radio):
 class FakeLuca:
     """Plays what it is given, except the broken ones."""
 
-    def __init__(self, dj: Dj, broken: str = "", silent: bool = False) -> None:
+    def __init__(self, dj: Dj, broken: str = "", silent: bool = False, why: str = "") -> None:
+        self.why = why
         self.dj, self.broken, self.silent = dj, broken.split(), silent
         self.sent: list[str] = []
         self.jobs: list[asyncio.Task[None]] = []
@@ -121,7 +122,9 @@ class FakeLuca:
                 )
 
     async def says(self, name: Any, id: str) -> None:
-        await self.dj.heard(MusicEvent(type="music.event", name=name, track_id=id, at=0), self.send)
+        await self.dj.heard(
+            MusicEvent(type="music.event", name=name, track_id=id, at=0, why=self.why), self.send
+        )
 
 
 async def test_a_dead_station_is_skipped() -> None:

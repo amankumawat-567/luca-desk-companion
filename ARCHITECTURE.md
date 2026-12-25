@@ -153,7 +153,7 @@ A step that fails twice is marked so, and the job goes on with what the others f
 
 ### Flow: playing music
 
-The radio half is built (`app/music`): the `music` tool looks up stations, tries up to ten of them at once and keeps those that really send sound, and Luca opens the best. If it fails, or drops out later, the next one takes over, up to three in a row. Songs are built too, except playlists: the queue is in `app/music/dj.py`, the search in `app/music/songs.py`, and Luca gets the sound itself (`sound/song.c`). Two dead songs in a row end in a station.
+The radio half is built (`app/music`): the `music` tool looks up stations, tries up to ten of them at once and keeps those that really send sound, and Luca opens the best. If it fails, or drops out later, the next one takes over, up to three in a row. Songs are built too, except playlists: the queue is in `app/music/dj.py`, the search in `app/music/songs.py`, and Luca gets the sound itself (`sound/song.c`). If the song you named will not play, Luca says why and asks whether to play something similar. Later on, when nobody is talking, two dead songs in a row end in a station.
 
 ```mermaid
 flowchart TD
