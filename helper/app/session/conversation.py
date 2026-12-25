@@ -22,6 +22,7 @@ from app.device.messages import (
     VoiceStop,
 )
 from app.gate.gate import Gate, Outcome
+from app.jobs.news import News, Waiting
 from app.memory.memory import Known
 from app.session import context
 from app.session.hearing import Hearing
@@ -58,6 +59,7 @@ class Limits:
     goodbye: float = 14 * 60 + 40
     longest: float = 15 * 60
     thinking: float = 1
+    pause_for_news: float = 1.5  # nobody has spoken for this long, so a finished job can be told
     tick: float = 0.1
 
 
@@ -79,6 +81,8 @@ class Conversation:
         tools: list[dict[str, Any]],
         limits: Limits,
         known: Known,
+        news: Waiting | None = None,
+        jobs: list[str] | None = None,
     ) -> None:
         self.id = id
         self._luca = luca
@@ -88,6 +92,8 @@ class Conversation:
         self._tools = tools
         self._limits = limits
         self.known = known
+        self._news = Waiting() if news is None else news
+        self._jobs = jobs or []  # one line each
 
         self._mic: asyncio.Queue[bytes] = asyncio.Queue()
         self._mic_bytes = 0
@@ -110,6 +116,8 @@ class Conversation:
         self._answered_since_done = False
         self._answer = ""  # Luca's last words
         self._answered = False  # and you have said nothing since
+        self._ready_at = self._started
+        self._ending = False
         self.began = datetime.now().astimezone()
         self.you_said: list[
             str
@@ -172,7 +180,7 @@ class Conversation:
             await self._luca.send(SessionClose(session=self.id, reason=reason))
 
     async def _reach_model(self, open_things: AsyncExitStack) -> Live:
-        prompt = context.build(self._luca.state, datetime.now().astimezone(), self.known)
+        prompt = context.build(self._luca.state, datetime.now().astimezone(), self.known, self._jobs)
         failed = LiveFailed("starting", "no model")
         for i, model in enumerate(self._models):
             try:
@@ -189,7 +197,7 @@ class Conversation:
                     model,
                     (time.monotonic() - self._started) * 1000,
                 )
-                self._last_active = time.monotonic()
+                self._last_active = self._ready_at = time.monotonic()
                 return live
             log.warning("no answer from model=%s detail=%s", model, failed)
         raise failed
@@ -199,6 +207,7 @@ class Conversation:
             asyncio.create_task(self._send_mic(live)),
             asyncio.create_task(self._listen(live)),
             asyncio.create_task(self._watch(live)),
+            asyncio.create_task(self._bring_news(live)),
         ]
         try:
             ends: list[asyncio.Future[Any]] = [self._over, *work]
@@ -208,6 +217,7 @@ class Conversation:
                     task.result()  # raises what went wrong
             return self._over.result() if self._over.done() else "time"
         finally:
+            self._ending = True
             self._gate.drop_question()
             await asyncio.sleep(0)  # lets a question that was just dropped be taken off the screen
             left = [*work, *self._calls.values()]
@@ -328,6 +338,57 @@ class Conversation:
                     await live.note(("Done: " if outcome.ok else "Not done: ") + outcome.text)
             else:
                 await live.answer(call, _for_model(outcome))
+
+    async def _bring_news(self, live: Live) -> None:
+        """A finished job, or one that needs your yes, once nobody is speaking."""
+        while True:
+            news = await self._news.first()
+            while not self._idle():  # noqa: ASYNC110
+                await asyncio.sleep(self._limits.tick)
+            if news not in self._news:
+                continue
+            self._last_active = time.monotonic()
+            if news.tool:
+                await self._ask_for_job(live, news)
+                if self._ending or self._over.done():
+                    return
+            else:
+                turn = self._turn
+                face: Literal["proud", "worried"] = "proud" if news.kind == "done" else "worried"
+                await self._luca.send(ShowFace(name=face, seconds=3))
+                await live.note(news.text)
+                with contextlib.suppress(TimeoutError):
+                    async with asyncio.timeout(self._limits.last_words * 2):
+                        while self._turn == turn:  # noqa: ASYNC110
+                            await asyncio.sleep(self._limits.tick)
+                self._news.drop(news)
+                if news.on_told:
+                    await news.on_told()
+            self._last_active = time.monotonic()
+
+    async def _ask_for_job(self, live: Live, news: News) -> None:
+        async def on_asking(question: str) -> None:
+            await live.note(f"{news.text} Say these words exactly, then ask, and wait: {question}")
+
+        outcome = await self._gate.run(news.tool, news.args, on_asking)
+        if self._ending or self._over.done():
+            return  # the chat ended before you answered: it is asked again in the next one
+        self._news.drop(news)
+        if news.answer and not news.answer.done():
+            news.answer.set_result(outcome)
+
+    def _idle(self) -> bool:
+        now = time.monotonic()
+        loud = self._hearing.last_loud
+        return not (
+            self._speaking
+            or self._calls
+            or self._gate.asking
+            or self._asked_at is not None
+            or now < self._speaking_until + self._limits.pause_for_news
+            or now < self._ready_at + self._limits.pause_for_news
+            or (loud is not None and now < loud + self._limits.pause_for_news)
+        )
 
     async def _until_silent(self) -> None:
         while self._speaking or time.monotonic() < self._speaking_until:  # noqa: ASYNC110

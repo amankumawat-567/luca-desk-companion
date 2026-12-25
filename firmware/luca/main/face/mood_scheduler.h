@@ -21,6 +21,27 @@ typedef enum {
   MOOD_LISTENING,
   MOOD_THINKING,
   MOOD_SPEAKING,
+  // While music plays: the style picks the face (more_faces.c).
+  MOOD_POP,
+  MOOD_DANCE,
+  MOOD_HIPHOP,
+  MOOD_ROCK,
+  MOOD_LOFI,
+  MOOD_ROMANTIC,
+  MOOD_SAD_SONG,
+  MOOD_FOCUS,
+  // Everyday ones, shown for a few seconds. Bored is a resting mood.
+  MOOD_SURPRISED,
+  MOOD_LAUGHING,
+  MOOD_CRYING,
+  MOOD_CONFUSED,
+  MOOD_PROUD,
+  MOOD_SHY,
+  MOOD_WINK,
+  MOOD_COOL,
+  MOOD_WORRIED,
+  MOOD_STARSTRUCK,
+  MOOD_BORED,
   MOOD_COUNT,
 } mood_t;
 

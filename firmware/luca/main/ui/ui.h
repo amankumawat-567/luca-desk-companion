@@ -96,6 +96,7 @@ void ui_question_set(const char *text);
 void ui_question_show(bool on, uint32_t color);
 bool ui_question_is_long(void);      // so long that the eyes have to make room
 int ui_question_at(int x, int y);  // 1 yes, 0 no, -1 neither
+void ui_steps(int of, int done, uint32_t color);  // a dot for each step of a job; 0 hides them. Cheap, too.
 void ui_sorry(const char *text);     // under closed eyes; NULL hides it. Cheap to call every frame.
 
 // ui_music.c: under the eyes; NULL hides it. Cheap to call every frame.

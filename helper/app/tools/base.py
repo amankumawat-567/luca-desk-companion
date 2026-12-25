@@ -62,6 +62,8 @@ class Tool[A: Args]:
     # What Luca must have said aloud before a spoken yes counts. Without it, only a tap does.
     must_say: Callable[[A], list[str]] | None = None
 
+    phrases: tuple[str, ...] = ()  # what people really say when they want it, for `find`
+
     def declaration(self) -> dict[str, Any]:
         """As Google's function calling wants it."""
         found: dict[str, Any] = {"name": self.name, "description": self.description}

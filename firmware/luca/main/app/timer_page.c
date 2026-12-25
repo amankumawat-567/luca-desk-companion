@@ -2,6 +2,7 @@
 
 #include "board/speaker.h"
 #include "esp_log.h"
+#include "time/clock.h"
 #include "time/wifi_time.h"
 
 static const char *TAG = "luca-timer";
@@ -70,13 +71,25 @@ void alert_answer(uint32_t now_ms) {
   }
 }
 
+static bool is_third_today(void) {
+  static int day = -1, count;
+  if (!clock_is_set()) return false;
+  const int today = clock_now().tm_yday;
+  if (today != day) count = 0;
+  day = today;
+  return ++count == 3;
+}
+
 void timer_tick(uint32_t now_ms) {
   static uint32_t cycle;
   timer_phase_t ended = focus_timer_poll(&app.timer, now_ms);
   if (ended) {
     ESP_LOGI(TAG, "timer: %s over", ended == TIMER_FOCUS ? "focus" : (ended == TIMER_BREAK ? "break" : "plain"));
     app.alert = ended;
-    if (ended == TIMER_FOCUS) mood_player_goal(&app.mood, now_ms);
+    if (ended == TIMER_FOCUS) {
+      mood_player_goal(&app.mood, now_ms);
+      if (is_third_today()) mood_player_show(&app.mood, MOOD_PROUD, now_ms);
+    }
     app.alert_t0_ms = now_ms;
     wifi_time_stop_setup();
     app.set_page = SET_NONE;

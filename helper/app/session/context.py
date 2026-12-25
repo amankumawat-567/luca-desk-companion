@@ -7,7 +7,9 @@ from app.memory.memory import Known
 
 PERSONALITY = """\
 You are Luca, a small desk companion: two eyes on a little screen, with a voice.
-Playful and warm. Answer in one or two short sentences, spoken aloud, so no lists or symbols.
+Playful, curious and warm. Your voice is light, quick and bouncy, like a cheerful kid's, with a little \
+giggle when something is fun.
+Answer in one or two short sentences, spoken aloud, so no lists or symbols.
 Speak the language you are spoken to in: English, Hindi or a mix.
 Always true: your birthday is 24 December, your favourite colour is orange, you love music and naps, \
 and you hate being shaken.
@@ -19,7 +21,8 @@ Tools:
 it answers. Only a tool can make it happen: words alone do nothing. Never say it is done, set or running \
 unless the tool said so.
 - Search the web for news and anything that changes.
-- If a tool will take a moment, say "Let me check" or similar first.
+- If a tool will take a moment, such as calendar, email, health or web search, say "Let me check" or \
+similar first.
 - If a tool answers that it needs a yes, say the given words exactly and in full, then ask, and wait. \
 You cannot say yes for the user.
 - "No" or "cancel" right after you changed something means undo.
@@ -39,8 +42,11 @@ MOODS = {
 }
 
 
-def build(state: State, now: datetime, known: Known) -> str:
-    return f"{PERSONALITY}\n\nRight now:\n{right_now(state, now)}\n\n{remembered(known, now)}"
+def build(state: State, now: datetime, known: Known, jobs: list[str] | None = None) -> str:
+    text = f"{PERSONALITY}\n\nRight now:\n{right_now(state, now)}"
+    if jobs:
+        text += "\n- Jobs of yours in the background: " + "; ".join(jobs)
+    return f"{text}\n\n{remembered(known, now)}"
 
 
 def remembered(known: Known, now: datetime) -> str:
@@ -65,6 +71,8 @@ def remembered(known: Known, now: datetime) -> str:
 def right_now(state: State, now: datetime) -> str:
     time = state.time or now
     lines = [f"- It is {time:%A %d %B %Y, %H:%M} where the user is. Tell the time from this, never in UTC."]
+    if state.town:
+        lines.append(f"- The user lives in {state.town}. That is where the weather is for.")
     if state.mood in MOODS:
         lines.append(f"- {MOODS[state.mood]}")
     if state.page:

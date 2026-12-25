@@ -25,8 +25,10 @@ static uint32_t s_volume_shown_ms;
 
 void react_to_pat(uint32_t now_ms) {
   mood_t was = mood_player_pat(&app.mood, now_ms);
-  if (was == MOOD_ASLEEP) sound_play(&SND_WAKE);
-  else if (was == MOOD_SAD || was == MOOD_ANNOYED || was == MOOD_LOVE) sound_play(&SND_COMFORT);
+  if (was == MOOD_ASLEEP) {
+    mood_player_show(&app.mood, MOOD_SURPRISED, now_ms);
+    sound_play(&SND_WAKE);
+  } else if (was == MOOD_SAD || was == MOOD_ANNOYED || was == MOOD_LOVE) sound_play(&SND_COMFORT);
   else sound_play_pat();
   ESP_LOGI(TAG, "pat");
 }
@@ -64,6 +66,7 @@ void react_to_shake(uint32_t now_ms) {
 void roll_dice(uint32_t now_ms) {
   for (int i = 0; i < 2; i++) app.dice[i] = 1 + (int)(esp_random() % 6);
   app.dice_t0_ms = now_ms;
+  app.double_six = app.dice[0] == 6 && app.dice[1] == 6;
   mood_player_stay_awake(&app.mood, now_ms);
   sound_play(&SND_DICE);
   ESP_LOGI(TAG, "dice %d %d", app.dice[0], app.dice[1]);
@@ -75,6 +78,13 @@ void flip_coin(uint32_t now_ms) {
   mood_player_stay_awake(&app.mood, now_ms);
   sound_play(&SND_DICE);
   ESP_LOGI(TAG, "coin %s", app.coin_side == COIN_HEADS ? "heads" : "tails");
+}
+
+// Two sixes: once they have been seen, they turn into a cool look for a while.
+static void double_six_tick(uint32_t now_ms) {
+  if (!app.double_six || now_ms - app.dice_t0_ms < DICE_ROLL_MS + 700) return;
+  app.double_six = false;
+  if (view_current() == VIEW_DICE && !app.coin) mood_player_show(&app.mood, MOOD_COOL, now_ms);
 }
 
 static void dice_gesture(gesture_type_t g, bool shaken, uint32_t now_ms) {
@@ -165,6 +175,7 @@ void app_frame(bool touched, int x, int y, bool shaken, uint32_t now_ms) {
   voice_tick(now_ms);
   talking_tick(now_ms);
   playing_tick(now_ms);
+  double_six_tick(now_ms);
 
   const view_t view = view_current();
   app.gesture.holds = view == VIEW_RINGING || view == VIEW_STOPWATCH;

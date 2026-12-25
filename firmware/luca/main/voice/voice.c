@@ -9,6 +9,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "voice/echo.h"
 #include "voice/talk.h"
 #include "voice/wake_word.h"
 
@@ -46,18 +47,21 @@ static void listen_task(void *arg) {
   const bool mic = detector && microphone_start();
   bool ok = mic;
   if (ok) s_state = VOICE_LISTENING;
+  if (ok) echo_start();
 
   while (ok && s_wanted) {
-    int16_t samples[MIC_CHUNK];
-    ok = microphone_read(samples, MIC_CHUNK);
+    int16_t quiet[MIC_CHUNK], own[MIC_CHUNK], samples[MIC_CHUNK];
+    ok = microphone_read(quiet, own, MIC_CHUNK);
     if (!ok) break;
 #if LUCA_SELFTEST >= 11
-    selftest_say(samples, MIC_CHUNK);
+    selftest_say(quiet, MIC_CHUNK);
+    for (int i = 0; i < MIC_CHUNK; i++) quiet[i] /= 4;
 #endif
     const int64_t start_us = esp_timer_get_time();
     if (speaker_playing() || speaker_voice_playing()) wake_word_ignore(OWN_SOUND_MS);
+    talk_louder(quiet, samples, MIC_CHUNK);
     const bool name = wake_word_hear(samples, MIC_CHUNK);
-    talk_hear(samples, MIC_CHUNK, name);
+    talk_hear(quiet, own, MIC_CHUNK, name);
     if (name) {
       s_heard = true;
       ESP_LOGI(TAG, "heard \"%s\"", WAKE_WORD_PHRASE);
@@ -67,6 +71,7 @@ static void listen_task(void *arg) {
     report(peak, esp_timer_get_time() - start_us);
   }
 
+  echo_stop();
   if (mic) microphone_stop();
   if (detector) wake_word_stop();
   s_state = ok ? VOICE_OFF : VOICE_FAILED;
@@ -82,7 +87,7 @@ void voice_listen(bool on) {
   s_heard = false;
   s_running = true;
   // Above the main loop, because only 30ms of sound are kept; below sounds.
-  if (xTaskCreatePinnedToCore(listen_task, "voice", 4608, NULL, 4, NULL, 0) != pdPASS) {
+  if (xTaskCreatePinnedToCore(listen_task, "voice", 6144, NULL, 4, NULL, 0) != pdPASS) {
     s_running = false;
     s_state = VOICE_FAILED;
   }

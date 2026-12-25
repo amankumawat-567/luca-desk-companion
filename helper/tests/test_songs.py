@@ -3,11 +3,14 @@ from typing import Any
 
 import pytest
 
+from app.device.messages import FromHelper, MusicPlay
 from app.music.dj import Dj, MusicFailed
 from app.music.songs import Song, Songs
+from app.music.styles import Sorter, style_of_tags
 from app.tools.base import ToolFailed
 from app.tools.core import music
 from tests.scripted import until
+from tests.test_memory import ScriptedBrain
 from tests.test_music import FakeLuca, FakeRadio
 
 
@@ -152,3 +155,42 @@ async def test_radio_like_it_when_a_song_cannot_be_had() -> None:
     assert "BOLLYWOOD" in await tool.run(args, Around())  # type: ignore[arg-type]
     with pytest.raises(ToolFailed):
         await tool.run(tool.args(action="play", query="a", kind="song"), Around())  # type: ignore[arg-type]
+
+
+def test_a_stations_tags_pick_its_face() -> None:
+    for tags, style in (
+        ("bollywood,hindi", "pop"),
+        ("jazz,smooth jazz", "lofi"),
+        ("hard rock,80s", "rock"),
+        ("Punjabi,Bhangra", "dance"),
+        ("rap,hip-hop,pop", "hiphop"),
+        ("classical", "focus"),
+        ("love songs", "romantic"),
+        ("trapani", None),
+        ("", None),
+    ):
+        assert style_of_tags(tags) == style, tags
+
+
+async def test_the_style_goes_with_each_song() -> None:
+    brain = ScriptedBrain(styles=["sad"])
+    dj = Dj(FakeRadio(), Songs(FakeYouTube()), sorter=Sorter(brain))
+    luca = FakeLuca(dj)
+    sent: list[MusicPlay] = []
+
+    async def send(message: FromHelper) -> None:
+        if isinstance(message, MusicPlay):
+            sent.append(message)
+        await luca.send(message)
+
+    await dj.play("a", "song", send, "rock")
+    await until(lambda: len(dj._styles) == 2)
+    assert brain.asked == ["1. Like it by Xi"]
+    await dj.next(send)
+    assert [m.track.style for m in sent] == ["rock", "sad"]
+
+
+async def test_odd_styles_are_dropped() -> None:
+    assert await Sorter(ScriptedBrain(styles=["polka", "pop"])).sort(["A", "B"]) == [None, "pop"]
+    assert await Sorter(ScriptedBrain(styles=["pop"])).sort(["A", "B"]) == [None, None]
+    assert await Sorter(ScriptedBrain(error=1)).sort(["A"]) == [None]

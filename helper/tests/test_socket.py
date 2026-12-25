@@ -16,8 +16,8 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from app.device.messages import Music, StateChanged
 from app.main import create_app
-from app.memory.memory import Brain
 from app.music.radio import Radio, Station
+from app.second_brain import Brain
 from app.session.conversation import Limits
 from app.session.live import Call, LiveFailed, LucaSaid, Speech, YouSaid
 from app.tools.core import CORE
@@ -92,6 +92,7 @@ async def test_a_timer_by_voice(start: Start) -> None:
         await until(lambda: "session.ready" in types(luca))
         await until(lambda: helper.live.heard == LOUD)
         assert {t["name"] for t in helper.live.tools} == {t.name for t in CORE} | {
+            "find",
             "forget_everything",
             "music",
         }

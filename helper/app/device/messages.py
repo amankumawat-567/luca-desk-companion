@@ -43,6 +43,7 @@ class Music(Message):
 
 class State(Message):
     time: datetime | None = None  # left out while Luca's clock isn't set
+    town: Short | None = None  # where the user lives, if they told Luca on its setup page
     battery: int | None = Field(default=None, ge=0, le=100)
     charging: bool | None = None
     page: Short | None = None
@@ -131,7 +132,10 @@ FromLuca = Annotated[
 
 # From the helper
 
-Face = Literal["listening", "thinking", "curious", "excited", "love", "happy", "gentle", "sleepy"]
+Face = Literal[
+    "listening", "thinking", "curious", "excited", "love", "happy", "gentle", "sleepy", "surprised",
+    "laughing", "crying", "confused", "proud", "shy", "wink", "cool", "worried", "starstruck",
+]  # fmt: skip
 
 
 class Welcome(Message):
@@ -206,7 +210,7 @@ class Job(Message):
 
 class Chime(Message):
     type: Literal["chime"] = "chime"
-    reason: Short
+    reason: Literal["done", "failed", "question"]
 
 
 class Track(Message):
@@ -215,6 +219,7 @@ class Track(Message):
     title: str
     artist: str = ""
     seconds: int | None = None  # a station has no end
+    style: Literal["pop", "dance", "hiphop", "rock", "lofi", "romantic", "sad", "focus"] | None = None
 
 
 class MusicPlay(Message):

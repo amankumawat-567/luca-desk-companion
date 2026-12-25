@@ -6,7 +6,7 @@ from typing import Any
 
 import httpx
 
-from app.store.base import KEEP_CHATS, Chat, StoreFailed, this_month
+from app.store.base import KEEP_CHATS, KEEP_JOBS, Chat, StoreFailed, this_month
 
 log = logging.getLogger("luca.store")
 
@@ -111,7 +111,15 @@ class SupabaseStore:
         await self._ask("POST", "/rpc/forget_everything", json={})
 
     async def clean_up(self) -> None:
-        await self._ask("DELETE", "/chats", params={"delete_after": f"lte.{_now()}"})
+        for table in ("/chats", "/jobs"):
+            await self._ask("DELETE", table, params={"delete_after": f"lte.{_now()}"})
+
+    async def keep_job(self, id: str, body: dict[str, Any]) -> None:
+        row = {"id": id, "body": body, "delete_after": (datetime.now(UTC) + KEEP_JOBS).isoformat()}
+        await self._ask("POST", "/jobs", json=row, headers=UPSERT)
+
+    async def jobs(self) -> list[dict[str, Any]]:
+        return [row["body"] for row in await self._ask("GET", "/jobs", params={"select": "body"})]
 
     async def settings(self) -> dict[str, Any]:
         rows = await self._ask("GET", "/settings", params={"select": "key,value"})

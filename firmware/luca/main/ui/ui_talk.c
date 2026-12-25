@@ -16,6 +16,8 @@
 
 static lv_obj_t *s_question, *s_question_text, *s_yes;
 static bool s_long;
+#define STEPS 8
+static lv_obj_t *s_step[STEPS];
 static lv_obj_t *s_sorry, *s_sorry_text, *s_sorry_hint;
 
 static lv_obj_t *tile(int x, const char *says, uint32_t color) {
@@ -41,6 +43,22 @@ void ui_talk_create(lv_obj_t *screen) {
   s_sorry_hint = text_in(SMALL, s_sorry, 148, 206, LV_TEXT_ALIGN_CENTER, "Alarms still work");
   lv_obj_set_style_text_color(s_sorry_hint, lv_color_hex(COLOR_TEXT_QUIET), 0);
   show(s_sorry, false);
+
+  for (int i = 0; i < STEPS; i++) show(s_step[i] = box(screen, 0, 208, 8, 8, 4), false);
+}
+
+void ui_steps(int of, int done, uint32_t color) {
+  static int was_of, was_done;
+  if (of > STEPS) of = STEPS;
+  if (of == was_of && done == was_done) return;
+  for (int i = 0; i < STEPS; i++) {
+    show(s_step[i], i < of);
+    if (i >= of) continue;
+    lv_obj_set_x(s_step[i], 148 - 9 * of + 5 + 18 * i);
+    paint(s_step[i], i < done ? color : COLOR_DOT);
+  }
+  was_of = of;
+  was_done = done;
 }
 
 static int height(const char *words, const lv_font_t *font) {

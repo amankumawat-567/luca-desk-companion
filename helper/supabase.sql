@@ -25,6 +25,13 @@ create table if not exists public.chats (
   delete_after timestamptz not null
 );
 
+-- One row for a job, with its steps and what they found.
+create table if not exists public.jobs (
+  id text primary key,
+  body jsonb not null,
+  delete_after timestamptz not null
+);
+
 create table if not exists public.tool_misses (
   id bigint generated always as identity primary key,
   created_at timestamptz not null default now(),
@@ -49,22 +56,24 @@ create or replace function public.forget_everything()
 returns void language sql set search_path = '' as $$
   delete from public.about_you where true;
   delete from public.chats where true;
+  delete from public.jobs where true;
   delete from public.tool_misses where true;
 $$;
 
 alter table public.settings enable row level security;
 alter table public.about_you enable row level security;
 alter table public.chats enable row level security;
+alter table public.jobs enable row level security;
 alter table public.tool_misses enable row level security;
 alter table public.usage enable row level security;
 
-revoke all on public.settings, public.about_you, public.chats, public.tool_misses, public.usage
+revoke all on public.settings, public.about_you, public.chats, public.jobs, public.tool_misses, public.usage
   from public, anon, authenticated;
 revoke all on function public.add_usage(text, text, bigint), public.forget_everything()
   from public, anon, authenticated;
 
 grant select, insert, update, delete
-  on public.settings, public.about_you, public.chats, public.tool_misses, public.usage to service_role;
+  on public.settings, public.about_you, public.chats, public.jobs, public.tool_misses, public.usage to service_role;
 grant execute on function public.add_usage(text, text, bigint), public.forget_everything() to service_role;
 
 notify pgrst, 'reload schema';

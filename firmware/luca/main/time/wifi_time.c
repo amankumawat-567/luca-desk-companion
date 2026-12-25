@@ -12,7 +12,6 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
-#include "link/address.h"
 #include "link/link.h"
 #include "link/wifi.h"
 #include "lwip/sockets.h"
@@ -28,18 +27,18 @@ static const char *TAG = "luca-wifi";
 #define LONG_MS_TO_TICKS(ms) ((TickType_t)((uint64_t)(ms) * configTICK_RATE_HZ / 1000))
 #define TIME_TIMEOUT_MS 20000
 #define MAX_NETWORKS 16
-#define FORM_MAX 1536
+#define FORM_MAX 1024
 #define LOST_WAIT_MAX_MS 30000
 
 typedef struct {
   char ssid[33], pass[64], tz[64];
-  char helper[ADDRESS_MAX], token[LINK_TOKEN_MAX];  // only when just typed in; link.c keeps them
 } network_t;
 
 typedef enum { CMD_SETUP, CMD_STOP, CMD_SAVED, CMD_LOOK } cmd_t;  // look: something changed, see what to do
 
 extern const char setup_html_start[] asm("_binary_setup_html_start");
 extern const char setup_html_end[] asm("_binary_setup_html_end");
+extern const uint8_t places_start[] asm("_binary_places_bin_start");
 
 static QueueHandle_t s_cmds;
 
@@ -80,6 +79,24 @@ static void load_network(void) {
   nvs_close(h);
 }
 
+static void load_town(void) {
+  nvs_handle_t h;
+  if (nvs_open("luca-wifi", NVS_READONLY, &h) != ESP_OK) return;
+  size_t size = sizeof(s_status.town);
+  if (nvs_get_str(h, "town", s_status.town, &size) != ESP_OK) s_status.town[0] = 0;
+  nvs_close(h);
+}
+
+static void save_town(const char *town) {
+  portENTER_CRITICAL(&s_lock);
+  strlcpy(s_status.town, town, sizeof(s_status.town));
+  portEXIT_CRITICAL(&s_lock);
+  nvs_handle_t h;
+  if (nvs_open("luca-wifi", NVS_READWRITE, &h) != ESP_OK) return;
+  if (nvs_set_str(h, "town", town) != ESP_OK || nvs_commit(h) != ESP_OK) ESP_LOGW(TAG, "couldn't save the town");
+  nvs_close(h);
+}
+
 static void save_network(const network_t *n) {
   nvs_handle_t h;
   if (nvs_open("luca-wifi", NVS_READWRITE, &h) != ESP_OK) return;
@@ -89,7 +106,6 @@ static void save_network(const network_t *n) {
   if (err == ESP_OK) err = nvs_commit(h);
   nvs_close(h);
   if (err != ESP_OK) ESP_LOGW(TAG, "couldn't save the network: %s", esp_err_to_name(err));
-  if (n->helper[0]) link_save(n->helper, n->token);
 }
 
 static void use_time_zone(const char *tz) {
@@ -140,21 +156,58 @@ static esp_err_t get_page(httpd_req_t *req) {
   return httpd_resp_send(req, setup_html_start, setup_html_end - setup_html_start - 1);
 }
 
+// As JSON: at most 6 bytes for each, and 3 more.
+static int quoted(char *out, const char *in) {
+  int n = 0;
+  out[n++] = '"';
+  for (const char *c = in; *c; c++) {
+    if (*c == '"' || *c == '\\' || (unsigned char)*c < 0x20) n += sprintf(out + n, "\\u%04x", (unsigned char)*c);
+    else out[n++] = *c;
+  }
+  out[n++] = '"';
+  out[n] = 0;
+  return n;
+}
+
+// What Luca already has, except for secrets.
+static esp_err_t get_now(httpd_req_t *req) {
+  const wifi_time_status_t s = wifi_time_status();
+  char out[(sizeof(s_net.ssid) + TOWN_MAX) * 6 + 32];
+  int n = sprintf(out, "{\"ssid\":");
+  n += quoted(out + n, s_net.ssid);
+  n += sprintf(out + n, ",\"town\":");
+  n += quoted(out + n, s.town);
+  strcpy(out + n, "}");
+  httpd_resp_set_type(req, "application/json");
+  return httpd_resp_sendstr(req, out);
+}
+
+// The towns to choose from: /places?c=IN. See tools/places.py for the file.
+static esp_err_t get_places(httpd_req_t *req) {
+  char query[16], c[3];
+  if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK && httpd_query_key_value(query, "c", c, sizeof(c)) == ESP_OK) {
+    const uint8_t *p = places_start + 2;
+    for (int left = places_start[0] | places_start[1] << 8; left > 0; left--, p += 10) {
+      if (memcmp(p, c, 2)) continue;
+      uint32_t at, size;
+      memcpy(&at, p + 2, sizeof(at));
+      memcpy(&size, p + 6, sizeof(size));
+      httpd_resp_set_type(req, "application/json");
+      httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
+      return httpd_resp_send(req, (const char *)places_start + at, (ssize_t)size);
+    }
+  }
+  return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "No such list");
+}
+
 // The nearby networks as a JSON list of names.
 static esp_err_t get_networks(httpd_req_t *req) {
   httpd_resp_set_type(req, "application/json");
   httpd_resp_sendstr_chunk(req, "[");
   for (int i = 0; i < s_network_count; i++) {
     char out[33 * 6 + 4];
-    int n = 0;
-    if (i) out[n++] = ',';
-    out[n++] = '"';
-    for (const char *c = s_networks[i]; *c; c++) {
-      if (*c == '"' || *c == '\\' || (unsigned char)*c < 0x20) n += sprintf(out + n, "\\u%04x", *c);
-      else out[n++] = *c;
-    }
-    out[n++] = '"';
-    out[n] = 0;
+    if (i) out[0] = ',';
+    quoted(out + (i > 0), s_networks[i]);
     httpd_resp_sendstr_chunk(req, out);
   }
   httpd_resp_sendstr_chunk(req, "]");
@@ -193,7 +246,6 @@ static esp_err_t refuse(httpd_req_t *req, const char *why) {
 
 // What is wrong with the form, for the phone to show; NULL if nothing is.
 static const char *read_form(const char *body, network_t *n) {
-  char uri[ADDRESS_MAX + 32];
   if (!form_value(body, "ssid", n->ssid, sizeof(n->ssid)) || !form_value(body, "pass", n->pass, sizeof(n->pass)) ||
       !form_value(body, "tz", n->tz, sizeof(n->tz)) || !n->ssid[0] || !n->tz[0] ||
       strspn(n->tz, "0123456789+-<>,.:/JM") != strlen(n->tz)) {
@@ -202,15 +254,6 @@ static const char *read_form(const char *body, network_t *n) {
   // No password for the network it already knows: that one hasn't changed.
   if (!n->pass[0] && !strcmp(n->ssid, s_net.ssid)) strcpy(n->pass, s_net.pass);
   if (n->pass[0] && strlen(n->pass) < 8) return "Wi-Fi passwords have at least 8 characters.";
-  if (!form_value(body, "helper", n->helper, sizeof(n->helper)) || !n->helper[0]) {
-    n->helper[0] = 0;
-    return NULL;
-  }
-  if (!address_to_uri(n->helper, uri, sizeof(uri))) return "That helper address won't work.";
-  if (!form_value(body, "token", n->token, sizeof(n->token)) || strlen(n->token) < 32 ||
-      strspn(n->token, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~+/=") != strlen(n->token)) {
-    return "Copy the whole DEVICE_TOKEN; it has at least 32 characters.";
-  }
   return NULL;
 }
 
@@ -230,9 +273,13 @@ static esp_err_t post_save(httpd_req_t *req) {
   static network_t n;
   memset(&n, 0, sizeof(n));
   const char *problem = read_form(body, &n);
+  char town[TOWN_MAX];
+  const bool has_town = form_value(body, "town", town, sizeof(town));
+  if (!problem && !has_town && strstr(body, "&town=")) problem = "That town's name is too long.";
   memset(body, 0, FORM_MAX);
   free(body);
   if (problem) return refuse(req, problem);
+  if (has_town) save_town(town);
   s_entered = n;
   memset(&n, 0, sizeof(n));
   httpd_resp_sendstr(req, "ok");
@@ -331,10 +378,14 @@ static bool run_setup(void) {
   if (httpd_start(&server, &hc) == ESP_OK) {
     const httpd_uri_t page = {.uri = "/", .method = HTTP_GET, .handler = get_page};
     const httpd_uri_t list = {.uri = "/networks", .method = HTTP_GET, .handler = get_networks};
+    const httpd_uri_t places = {.uri = "/places", .method = HTTP_GET, .handler = get_places};
+    const httpd_uri_t now = {.uri = "/now", .method = HTTP_GET, .handler = get_now};
     const httpd_uri_t save = {.uri = "/save", .method = HTTP_POST, .handler = post_save};
     httpd_register_uri_handler(server, &page);
     httpd_register_uri_handler(server, &list);
     httpd_register_uri_handler(server, &save);
+    httpd_register_uri_handler(server, &now);
+    httpd_register_uri_handler(server, &places);
     httpd_register_err_handler(server, HTTPD_404_NOT_FOUND, send_to_page);
   }
   s_dns_run = true;
@@ -418,6 +469,7 @@ void wifi_time_stay_on(bool on) {
 
 void wifi_time_init(void) {
   load_network();
+  load_town();
   use_time_zone(s_net.tz);
   if (s_net.ssid[0]) set_state(WIFI_TIME_JOINING, s_net.ssid, NULL);
 

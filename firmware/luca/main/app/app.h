@@ -43,6 +43,7 @@ typedef struct {
 
   int dice[2];          // what they landed on; 0: not rolled yet
   uint32_t dice_t0_ms;  // when they were last rolled
+  bool double_six;  // not shown off yet
   bool coin;            // the page shows a coin instead
   int coin_side;        // COIN_HEADS, COIN_TAILS, or 0: not flipped yet
   uint32_t coin_t0_ms;
@@ -113,6 +114,8 @@ void talking_stop(const char *reason, uint32_t now_ms);
 bool talking_touch(gesture_type_t g, uint32_t now_ms);
 bool talking_is_asking(void);
 const char *talking_sorry(void);  // why it can't talk, for the screen; or NULL
+int talking_job_steps(void);  // of the job at work, while you talk; 0: none
+int talking_job_done(void);
 void talking_sorry_seen(uint32_t now_ms);
 void talking_tell(cJSON *message);  // to the helper, and frees it
 
@@ -122,7 +125,7 @@ playing_t playing(void);
 const char *playing_title(void);
 bool playing_needs_wifi(void);
 bool playing_is_song(void);  // it has a beginning and an end, unlike a station
-bool playing_start(const char *id, const char *title, const char *url, bool is_song, uint32_t now_ms);
+bool playing_start(const char *id, const char *title, const char *url, const char *style, bool is_song, uint32_t now_ms);
 bool playing_pause(uint32_t now_ms);  // false if there is no music
 bool playing_resume(uint32_t now_ms);
 bool playing_stop(uint32_t now_ms);

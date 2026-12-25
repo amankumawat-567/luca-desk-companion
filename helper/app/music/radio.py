@@ -17,6 +17,8 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx
 
+from app.music.styles import Style, style_of_tags
+
 log = logging.getLogger("luca.radio")
 
 Kind = Literal["station", "style"]
@@ -38,6 +40,7 @@ class Station:
     id: str
     title: str
     url: str
+    style: Style | None = None
 
 
 class RadioFailed(Exception):
@@ -126,7 +129,7 @@ class Radio:
                         async for some in reply.aiter_bytes():
                             got += len(some)
                             if got >= ENOUGH_BYTES:
-                                return Station(station.id, station.title, url)
+                                return Station(station.id, station.title, url, station.style)
                         return None
         except (httpx.HTTPError, httpx.InvalidURL, TimeoutError, OSError, ValueError):
             pass
@@ -172,7 +175,8 @@ def rank(queries: list[str], kind: Kind, rows: list[dict[str, Any]]) -> list[Sta
                 for w in wants
             )
         same = _plain(own) or name
-        scored.append((score, same, Station(id, own or title(queries[0]) or "Radio", url)))
+        style = style_of_tags(f"{row.get('tags', '')},{row.get('name', '')}")
+        scored.append((score, same, Station(id, own or title(queries[0]) or "Radio", url, style)))
     best: list[Station] = []
     for _, same, station in sorted(scored, key=lambda s: -s[0]):
         if same not in names:  # or it is that one again, at another bitrate

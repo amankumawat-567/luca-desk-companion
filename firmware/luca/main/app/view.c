@@ -1,3 +1,4 @@
+#include "esp_attr.h"
 #include "app/app.h"
 
 #include <math.h>
@@ -9,6 +10,7 @@
 #include "face/dice.h"
 #include "face/ears.h"
 #include "face/eye_model.h"
+#include "face/props.h"
 #include "face/zzz.h"
 #include "time/clock.h"
 #include "link/link.h"
@@ -22,6 +24,8 @@ static const char *TAG = "luca-view";
 // shows noise there when rotated.
 #define FACE_CX (SCREEN_W / 2)
 #define FACE_CY (SCREEN_H / 2)
+#define MUSIC_CY 78  // on that page
+#define LOW_CY 97    // and with words under the face
 #define EYE_SOCKET_U 52  // each eye's distance from the middle: 26 eye units
 
 static eye_t s_eye_l, s_eye_r;
@@ -31,8 +35,8 @@ static eye_t s_eye_l, s_eye_r;
 #define GHOST_W 104
 #define GHOST_H 104
 static eye_t s_ghost_l, s_ghost_r;
-static uint8_t s_ghost_buf_l[GHOST_W * GHOST_H] __attribute__((aligned(4)));
-static uint8_t s_ghost_buf_r[GHOST_W * GHOST_H] __attribute__((aligned(4)));
+static EXT_RAM_BSS_ATTR uint8_t s_ghost_buf_l[GHOST_W * GHOST_H] __attribute__((aligned(4)));
+static EXT_RAM_BSS_ATTR uint8_t s_ghost_buf_r[GHOST_W * GHOST_H] __attribute__((aligned(4)));
 
 _Static_assert(sizeof(s_ghost_buf_l) >= EAR_BYTES, "an ear has to fit");
 
@@ -71,6 +75,7 @@ void view_create(void) {
   ears_create(scr, s_ghost_buf_l, s_ghost_buf_r);
   eye_create(&s_eye_l, scr, lx, y, +1.0f, s_eye_buf_l, EYE_CANVAS_W, EYE_CANVAS_H);
   eye_create(&s_eye_r, scr, rx, y, -1.0f, s_eye_buf_r, EYE_CANVAS_W, EYE_CANVAS_H);
+  props_create(scr);
   zzz_create(scr, FACE_CX, FACE_CY);
   ui_create(scr);
 }
@@ -81,6 +86,7 @@ void view_apply_theme(void) {
   eye_set_color(&s_eye_l, t->eye);
   eye_set_color(&s_eye_r, t->eye);
   zzz_set_color(t->eye);
+  props_set_theme(t->eye, t->ear_inside, COLOR_BG);
   ears_set_theme(t->ears, COLOR_BG, t->eye, t->ear_inside);
   ui_set_theme(app.settings.theme);
 }
@@ -132,7 +138,8 @@ void view_draw(uint32_t now_ms) {
   // A finished focus is first of all good news.
   if (view == VIEW_ALERT && !(app.alert == TIMER_FOCUS && mood_player_is_reacting(&app.mood, now_ms))) f = alert_pose((now_ms - app.alert_t0_ms) % ALERT_CYCLE_MS);
   if (view == VIEW_RINGING) f = alert_pose(now_ms % ALERT_CYCLE_MS);
-  if (view == VIEW_SORRY) {
+  const bool worried = view == VIEW_SORRY && app.mood.reaction == MOOD_WORRIED && mood_player_is_reacting(&app.mood, now_ms);
+  if (view == VIEW_SORRY && !worried) {
     f = mood_still(MOOD_IDLE);
     f.l.h *= 0.16f;
     f.r.h *= 0.16f;
@@ -186,13 +193,14 @@ void view_draw(uint32_t now_ms) {
   if (app.set_page == SET_QUIET) ui_quiet_set(app.settings.quiet);
   draw_ears(view, &f, now_ms);
   ui_dice_corner(view != VIEW_DICE ? 0 : (app.coin ? 2 : 1));
+  const bool cool = view == VIEW_DICE && app.mood.reaction == MOOD_COOL && mood_player_is_reacting(&app.mood, now_ms);
   if (view == VIEW_DICE && app.coin) {
     const uint32_t age = now_ms - app.coin_t0_ms;
     const die_t c = coin_pose(now_ms, age, app.coin_side);
     eye_set_die(&s_eye_l, &c);
     ui_coin_show(!app.coin_side ? DICE_UI_WAITING : (age < DICE_ROLL_MS ? DICE_UI_ROLLING : DICE_UI_LANDED),
                  app.coin_side == COIN_HEADS);
-  } else if (view == VIEW_DICE) {
+  } else if (view == VIEW_DICE && !cool) {
     const uint32_t age = now_ms - app.dice_t0_ms;
     die_t a = dice_pose(0, now_ms, age, app.dice[0]), b = dice_pose(1, now_ms, age, app.dice[1]);
     eye_set_die(&s_eye_l, &a);
@@ -204,6 +212,10 @@ void view_draw(uint32_t now_ms) {
     eye_set_params(&s_eye_r, &f.r);
   }
   zzz_update(now_ms, view == VIEW_FACE ? f.zzz : 0.0f);
+  if (view == VIEW_FACE) props_update(&app.mood.current, FACE_CX, s_face_cy);
+  else if (cool || worried) props_update(&app.mood.current, FACE_CX, LOW_CY);
+  else props_update(view == VIEW_MUSIC ? &app.mood.current : NULL, FACE_CX, MUSIC_CY);
+  ui_steps(view == VIEW_FACE ? talking_job_steps() : 0, talking_job_done(), color);
   ui_face_bar(view == VIEW_FACE && !missed && app.timer.phase != TIMER_READY ? timer_left(now_ms) : -1.0f);
 }
 
@@ -222,7 +234,7 @@ void view_show(uint32_t now_ms) {
       [VIEW_RINGING] = {54, 84, EYE_SCALE, true},
       [VIEW_QUESTION] = {28, 62, EYE_SCALE * 0.5f, true},
       [VIEW_SORRY] = {EYE_SOCKET_U, 96, EYE_SCALE, true},
-      [VIEW_MUSIC] = {54, 78, EYE_SCALE, true},
+      [VIEW_MUSIC] = {54, MUSIC_CY, EYE_SCALE, true},
   };
   const view_t view = view_current();
   gesture_consume(&app.gesture);  // a finger already down belongs to the screen it landed on

@@ -221,6 +221,9 @@ void link_init(void (*on_sound)(const uint8_t *, size_t)) {
   if (!s_out || !s_in || xTaskCreateWithCaps(link_task, "link", 4096, NULL, 3, &s_task, MALLOC_CAP_SPIRAM) != pdPASS) {
     ESP_LOGE(TAG, "no memory");
   }
+#if defined(LUCA_HELPER_URL) && !defined(LUCA_SELFTEST)
+  if (!s_set || strcmp(s_address, LUCA_HELPER_URL) || strcmp(s_token, LUCA_HELPER_TOKEN)) link_save(LUCA_HELPER_URL, LUCA_HELPER_TOKEN);
+#endif
 }
 
 void link_save(const char *address, const char *token) {

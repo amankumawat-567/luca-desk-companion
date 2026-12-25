@@ -49,8 +49,9 @@ typedef struct {
   float voice, loudness;  // 0..1: heard now, and smoothed
 
   bool music;
+  mood_t music_face;
   uint32_t music_t0_ms;
-  float beat_ms, beats;  // one beat, and how many have gone by (0..2, repeating)
+  float beat_ms, beats;  // one beat, and how many have gone by (0..4, repeating)
   float beats_behind;    // still to catch up with the music
   uint32_t last_tick_ms;
 
@@ -93,6 +94,7 @@ void mood_player_name(mood_player_t *mp, uint32_t now_ms);
 // Plays curious, excited or love over the resting mood. Love also comes by
 // itself, from four pats in 5s: mood_player_pat() then returns MOOD_LOVE.
 void mood_player_react(mood_player_t *mp, mood_t face, uint32_t ms, uint32_t now_ms);
+void mood_player_show(mood_player_t *mp, mood_t face, uint32_t now_ms);  // one of more_faces.h, for as long as it takes
 bool mood_player_is_reacting(const mood_player_t *mp, uint32_t now_ms);
 
 // Listening, thinking or speaking, until told otherwise; MOOD_IDLE ends it.
@@ -103,6 +105,7 @@ void mood_player_voice(mood_player_t *mp, float loudness);
 // While a song plays Luca vibes. The beat may change at any time: how long it
 // is, and how long ago the last one was.
 void mood_player_music(mood_player_t *mp, bool on, uint32_t now_ms);
+void mood_player_style(mood_player_t *mp, mood_t face);  // which face it vibes with, from the next song on
 void mood_player_beat(mood_player_t *mp, float beat_ms, float ago_ms);
 
 // Something good happened: a focus session was finished.

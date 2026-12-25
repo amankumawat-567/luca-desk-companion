@@ -1,6 +1,6 @@
 # Helper API
 
-**Partly built.** The socket, the health checks, `/v1/status`, and settings and memory work; the rest is planned. So are the messages `event`, `job` and `chime`. `music.*` works. Of the music addresses, `player/play` with a `query` and a `kind`, and `player/{action}` without `previous`, are built. What Luca's helper offers: one socket for Luca, and a small HTTP API for its owner. How it fits together is in [ARCHITECTURE.md](../ARCHITECTURE.md).
+**Partly built.** The socket, the health checks, `/v1/status`, and settings and memory work; the rest is planned. The messages `job` and `chime` work. `music.*` works. Of the music addresses, `player/play` with a `query` and a `kind`, and `player/{action}` without `previous`, are built. What Luca's helper offers: one socket for Luca, and a small HTTP API for its owner. How it fits together is in [ARCHITECTURE.md](../ARCHITECTURE.md).
 
 - Base address: `https://<your-helper>.onrender.com`
 - Everything is under `/v1`, except the health checks.
@@ -98,7 +98,8 @@ Playing with no Luca online answers `409 luca_offline`.
   "source": "youtube",
   "title": "Song name",
   "artist": "Artist name",
-  "seconds": 213
+  "seconds": 213,
+  "style": "calm"
 }
 ```
 
@@ -141,10 +142,10 @@ Plain sound first, because it is simpler: about 1.9 MB a minute up and 2.9 MB a 
 | `type` | When | Carries |
 | --- | --- | --- |
 | `hello` | First, within 5 s | `protocol`, `firmware`, `sound` formats, `state` |
-| `state` | Something changed, at most once a second | `state`, holding `time` (left out while the clock is not set), `battery` (left out while Luca cannot measure it), `charging`, `page`, `mood`, `volume`, `brightness`, `theme`, `timers`, `alarms`, `quiet`, `music` (`title`, `playing`; left out while there is none) |
+| `state` | Something changed, at most once a second | `state`, holding `time` (left out while the clock is not set), `town` (left out if you gave none), `battery` (left out while Luca cannot measure it), `charging`, `page`, `mood`, `volume`, `brightness`, `theme`, `timers`, `alarms`, `quiet`, `music` (`title`, `playing`; left out while there is none) |
 | `session.start` | It heard its name | `session`, `state` |
 | `session.end` | You swiped away, or Luca went to sleep | `session`, `reason` |
-| `interrupt` | You tapped while it spoke | `session`, `turn` |
+| `interrupt` | You tapped, or began to speak, while it spoke. The sound of what you said follows | `session`, `turn` |
 | `tool.result` | A tool finished on Luca | `call`, `ok`, `text` |
 | `confirm.answer` | You tapped Yes or No | `confirm`, `yes` |
 | `event` | A timer ended, an alarm was missed, many pats | `name`, `data` |
@@ -164,7 +165,7 @@ Plain sound first, because it is simpler: about 1.9 MB a minute up and 2.9 MB a 
 | `confirm.ask` | Shows the question with Yes and No | `confirm`, `text`, `seconds` |
 | `confirm.close` | Takes the question away | `confirm` |
 | `job` | Shows the step dots | `job`, `name`, `done`, `of`, `status` |
-| `chime` | Soft chime and a face, then waits | `reason` |
+| `chime` | Soft chime and a face, then waits | `reason` (`done`, `failed` or `question`) |
 | `music.play` | Opens the `url`, in a chat or not, in place of what was playing. For a song it is `youtube:` and the song's id, and Luca gets the sound itself | `track`, `url`, `at` |
 | `music.control` | `pause`, `resume` or `stop` | `action` |
 | `mood.nudge` | Moves happiness, at most 10 either way | `by` |
@@ -217,7 +218,7 @@ Close codes: `4001` no hello, `4003` bad token, `4008` replaced by a newer conne
 
 ## Tables
 
-Supabase (Postgres). The first five exist, made by [helper/supabase.sql](../helper/supabase.sql); the rest are planned. Every table has `id` and `created_at` unless shown otherwise. Row-level security is on, with no public access.
+Supabase (Postgres). The first six exist, made by [helper/supabase.sql](../helper/supabase.sql); the playlists are planned. Every table has `id` and `created_at` unless shown otherwise. Row-level security is on, with no public access.
 
 | Table | Columns |
 | --- | --- |
@@ -226,16 +227,12 @@ Supabase (Postgres). The first five exist, made by [helper/supabase.sql](../help
 | `chats` | `started_at`, `ended_at`, `summary`, `delete_after` |
 | `tool_misses` | `request` |
 | `usage` | `month`, `kind` (`song_bytes`, `voice_bytes`, `sessions`), `amount`; one row per month and kind |
-| `jobs` | `chat_id`, `name`, `request`, `status`, `notes`, `result`, `finished_at` |
-| `job_steps` | `job_id`, `position`, `title`, `tool_name`, `args` json, `needs` int[], `risk`, `status`, `tries`, `result`, `started_at`, `finished_at` |
-| `apps` | `name`, `url`, `map_line`, `key_setting`, `on`, `last_ok_at` |
-| `tools` | `name` (unique), `app_id`, `description`, `phrases` text[], `inputs` json, `risk`, `on`, `search` tsvector |
-| `skills` | `name` (unique), `description`, `text`, `tool_names` text[] |
+| `jobs` | `id`, `body` json (the request, the steps with their status and what they found, and the report), `delete_after`. No `created_at` |
 | `playlists` | `name`, `imported_from`, `updated_at` |
 | `playlist_tracks` | `playlist_id`, `position`, `track_id`, `title`, `artist`, `seconds` |
 
-- `jobs.status`: `planning`, `running`, `waiting_for_you`, `done`, `failed`, `cancelled`.
-- `job_steps.status`: `waiting`, `running`, `done`, `failed`, `skipped`.
+- A job's status: `planning`, `running`, `waiting_for_you`, `done`, `failed`, `cancelled`.
+- A step's status: `waiting`, `running`, `done`, `failed`, `skipped`.
 - A daily clean-up deletes chats past `delete_after` (30 days), and jobs after 7 days.
 
 ## Settings
@@ -249,11 +246,11 @@ Read from the environment. The helper stops at start-up if a required one is mis
 | `GOOGLE_API_KEY` | Yes | Voice |
 | `GROQ_API_KEY` | For jobs and memory | Second brain |
 | `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | On Render | Storage. Without them, SQLite |
-| `COMPOSIO_API_KEY` | For its apps | Composio |
+| `COMPOSIO_API_KEY` | For your calendar, email and health | Composio. Needs `GROQ_API_KEY` too |
 | `TAVILY_API_KEY` | For web search | Without it, Luca can't look things up |
 | `WEB_SEARCH` | No | `tavily`, or `google` with a paid Google key |
 | `HOST`, `PORT` | No | Who can reach it: `127.0.0.1` is only this computer, `0.0.0.0` your whole network. `8010` |
-| `VOICE` | No | One of Google's voices: `Zephyr` |
+| `VOICE` | No | One of Google's voices: `Leda` |
 | `DATA_FILE` | No | Where SQLite keeps things: `data/luca.db` |
 | `PRETEND_TOOLS` | No | `true` adds a tool that only pretends to send messages |
 | `VOICE_MODEL`, `VOICE_MODEL_BACKUP` | No | `gemini-4-live`, `gemini-3.8-live` |

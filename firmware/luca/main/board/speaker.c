@@ -259,6 +259,7 @@ static void speaker_task(void *arg) {
   static mixer_t mixer;
   static float sound[MIX_SOUND];
   static int16_t voice[MIX_VOICE], music[MIX_FRAMES * 2], out[MIX_FRAMES * 2];
+  static int32_t wide[MIX_FRAMES * 2];  // as the bus wants it
   mixer_init(&mixer);
   TickType_t sounded = 0;
   while (1) {
@@ -288,8 +289,9 @@ static void speaker_task(void *arg) {
       continue;
     }
     mixer_run(&mixer, &in, out);
+    for (int i = 0; i < MIX_FRAMES * 2; i++) wide[i] = (int32_t)((uint32_t)(uint16_t)out[i] << 16);
     size_t w = 0;
-    i2s_channel_write(audio_bus_speaker(), out, sizeof(out), &w, portMAX_DELAY);
+    i2s_channel_write(audio_bus_speaker(), wide, sizeof(wide), &w, portMAX_DELAY);
   }
 }
 

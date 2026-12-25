@@ -8,12 +8,17 @@
 
 bool talk_init(void);
 
-// From the voice task, every 10ms. `name`: Luca's name was just said, so keep
-// this, a little of what came before, and all that follows.
-void talk_hear(const int16_t *samples, size_t count, bool name);
+// From the voice task, every 10ms, what microphone_read() gave. `name`: Luca's
+// name was just said, so keep this, a little of what came before, and all that
+// follows.
+void talk_hear(const int16_t *samples, const int16_t *own, size_t count, bool name);
+void talk_louder(const int16_t *samples, int16_t *out, size_t count);  // the microphones are turned down
 void talk_allow(bool on);  // whether its name starts that at all
 
 void talk_ready(void);  // the helper is listening: send what was kept, and go on
+// You talked over Luca and it stopped: tell the helper, before the next
+// talk_pump(), which sends what you said. True once each time.
+bool talk_take_cut_in(void);
 void talk_pump(void);   // every frame: sends what there is
 void talk_end(void);    // forgets the sound and stops the voice
 

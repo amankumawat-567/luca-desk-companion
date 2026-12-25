@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
 KEEP_CHATS = timedelta(days=30)
+KEEP_JOBS = timedelta(days=7)
 
 
 @dataclass(frozen=True)
@@ -39,7 +40,12 @@ class Store(Protocol):
     async def forget_chat(self, id: int) -> bool: ...
     async def forget_everything(self) -> None: ...
     async def clean_up(self) -> None:
-        """Deletes the chats that are too old to keep."""
+        """Deletes the chats and jobs that are too old to keep."""
+
+    async def keep_job(self, id: str, body: dict[str, Any]) -> None:
+        """The whole of it, each time something changes."""
+
+    async def jobs(self) -> list[dict[str, Any]]: ...
 
     async def settings(self) -> dict[str, Any]: ...
     async def set_settings(self, changes: dict[str, Any]) -> None:

@@ -76,6 +76,31 @@ int main(void) {
   t = run(&mp, t, 200);
   CHECK(mp.current.zzz == 0.0f);  // no "Z"s once woken
 
+  // Bored after 5 minutes, until touched.
+  mood_player_init(&mp, 0);
+  t = run(&mp, 0, 299000);
+  CHECK(mp.playing != MOOD_BORED);
+  t = run(&mp, t, 3000);
+  CHECK(mp.playing == MOOD_BORED && mp.current.l.lid > 0.4f);
+  mood_player_stay_awake(&mp, t);
+  t = run(&mp, t, 400);
+  CHECK(mp.playing != MOOD_BORED && mp.shown_layer == LAYER_BACKGROUND);
+
+  // The style picks the face, and things around the eyes come and go with it.
+  mood_player_init(&mp, 0);
+  mood_player_style(&mp, MOOD_ROMANTIC);
+  mood_player_music(&mp, true, 0);
+  t = run(&mp, 0, 3000);
+  CHECK(mp.shown_mood == MOOD_ROMANTIC && mp.current.prop[0].kind == PROP_HEART);
+  mood_player_show(&mp, MOOD_WINK, t);
+  t = run(&mp, t, 700);
+  CHECK(mp.shown_mood == MOOD_WINK && mp.current.prop[0].kind == PROP_STAR && mp.current.r.h < 10);
+  t = run(&mp, t, 1200);
+  CHECK(mp.shown_mood == MOOD_ROMANTIC);
+  mood_player_music(&mp, false, t);
+  t = run(&mp, t, 1000);
+  CHECK(!mp.current.prop[0].kind);
+
   // Its name wakes it, and it looks up, happy, for 2s.
   mood_player_init(&mp, 0);
   t = run(&mp, 0, 600002);
@@ -170,9 +195,9 @@ int main(void) {
       else if (r == 6) mood_player_name(&mp, t);
       else if (r == 5) mood_player_press_cancel(&mp);
       else if (r == 2) mood_player_shake(&mp, t);
-      else if (r == 7) mood_player_react(&mp, (mood_t)(MOOD_CURIOUS + rand() % 3), 1000 + rand() % 3000, t);
+      else if (r == 7) mood_player_react(&mp, rand() % 2 ? (mood_t)(MOOD_CURIOUS + rand() % 3) : (mood_t)(MOOD_SURPRISED + rand() % 10), 1000 + rand() % 3000, t);
       else if (r == 8) mood_player_talk(&mp, rand() % 2 ? MOOD_IDLE : (mood_t)(MOOD_LISTENING + rand() % 3), t);
-      else if (r == 9) mood_player_music(&mp, rand() % 2, t);
+      else if (r == 9) { mood_player_style(&mp, (mood_t)(MOOD_POP + rand() % 8)); mood_player_music(&mp, rand() % 2, t); }
       else if (r == 10) mood_player_beat(&mp, 300 + rand() % 700, rand() % 300);
       else if (r == 11) mood_player_goal(&mp, t);
       else if (r >= 12 && r < 30) mood_player_voice(&mp, rand() % 101 / 100.0f);

@@ -8,6 +8,8 @@
 #include "face/mood_player.h"
 #include "ui/theme.h"
 #include "ui/ui.h"
+#include "face/more_faces.h"
+#include "face/props.h"
 #include "face/zzz.h"
 
 static uint16_t fb[240][296];
@@ -49,6 +51,7 @@ int main(int argc, char **argv) {
   eye_show(&g1, false); eye_show(&g2, false);
   eye_create(&l, scr, 96, 120, +1, bl, EYE_CANVAS_W, EYE_CANVAS_H);
   eye_create(&r, scr, 200, 120, -1, br, EYE_CANVAS_W, EYE_CANVAS_H);
+  props_create(scr);
   zzz_create(scr, 148, 120);
   ui_create(scr);
 
@@ -143,7 +146,7 @@ int main(int argc, char **argv) {
   ui_settings_show(SET_WIFI, &s, true); ui_wifi_set(&w); save(dir, "w_off");
   w.state = WIFI_TIME_SETUP; strcpy(w.setup_password, "48217730"); ui_wifi_set(&w); save(dir, "w_setup");
   w.state = WIFI_TIME_JOINING; strcpy(w.ssid, "Home network"); ui_wifi_set(&w); save(dir, "w_join");
-  w.state = WIFI_TIME_OK; ui_wifi_set(&w); save(dir, "w_ok");
+  w.state = WIFI_TIME_OK; strcpy(w.town, "Pune, India"); ui_wifi_set(&w); save(dir, "w_ok");
   w.state = WIFI_TIME_FAILED; w.problem = "Wrong password?"; strcpy(w.ssid, "A very long network name 5GHz"); ui_wifi_set(&w); save(dir, "w_fail");
   static const struct { const char *name; int listen; voice_ui_t state; } V[] = {
       {"y_off", LISTEN_OFF, VOICE_UI_OFF}, {"y_name", LISTEN_NAME, VOICE_UI_NAME}, {"y_talk", LISTEN_TALK, VOICE_UI_TALK},
@@ -210,7 +213,27 @@ int main(int argc, char **argv) {
     ears_show(&e, false);
     char name[32]; snprintf(name, sizeof name, "n_%d_%s", i, N[k]); save(dir, name);
   }
-  ears_show(NULL, false); eye_show(&r, false); eye_set_color(&l, THEMES[0].eye); eye_place(&l, 148, 98, 2);
+  // The music and everyday faces, with what is around them.
+  ears_show(NULL, false);
+  static const char *const M[] = {"pop", "dance", "hiphop", "rock", "lofi", "romantic", "sadsong", "focus", "surprised", "laughing",
+                                  "crying", "confused", "proud", "shy", "wink", "cool", "worried", "starstruck", "bored"};
+  eye_place(&l, 96, 120, 2); eye_place(&r, 200, 120, 2);
+  for (int k = 0; k < 19; k++) for (int i = 0; i < THEME_COUNT; i++) {
+    const theme_t *th = &THEMES[i];
+    eye_params_t rest = eye_params_neutral();
+    rest.w = th->w; rest.h = th->h; rest.n = th->n;
+    eye_set_color(&l, th->eye); eye_set_color(&r, th->eye);
+    props_set_theme(th->eye, th->ear_inside, COLOR_BG);
+    for (int moment = 0; moment < 2; moment++) {
+      static const int AT[2] = {700, 1500};
+      const face_params_t m = more_faces_eval((mood_t)(MOOD_POP + k), rest, AT[moment], moment ? 1.5f : 0.1f);
+      eye_set_params(&l, &m.l); eye_set_params(&r, &m.r);
+      props_update(&m, 148, 120);
+      char name[32]; snprintf(name, sizeof name, "f_%02d_%s_%d_%d", k, M[k], i, moment); save(dir, name);
+    }
+  }
+  props_update(NULL, 0, 0);
+  eye_show(&r, false); eye_set_color(&l, THEMES[0].eye); eye_place(&l, 148, 98, 2);
   for (int i = 0; i < 4; i++) {
     die_t c = coin_pose(500, i == 3 ? 130 : 2000, i == 0 ? 0 : i);
     if (i == 3) c = coin_pose(500, 60, 1);

@@ -17,7 +17,7 @@ bool audio_bus_init(void) {
   if (i2s_new_channel(&chan_cfg, &s_tx, &s_rx) != ESP_OK) return false;
   i2s_std_config_t std = {
       .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(AUDIO_RATE),
-      .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
+      .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_STEREO),
       .gpio_cfg = {.mclk = PIN_I2S_MCLK, .bclk = PIN_I2S_BCLK, .ws = PIN_I2S_LRCK,
                    .dout = PIN_I2S_DOUT, .din = PIN_I2S_DIN, .invert_flags = {0}}};
   return i2s_channel_init_std_mode(s_tx, &std) == ESP_OK && i2s_channel_init_std_mode(s_rx, &std) == ESP_OK &&

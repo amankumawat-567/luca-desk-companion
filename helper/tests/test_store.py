@@ -110,3 +110,12 @@ async def test_a_store_that_is_away() -> None:
     with pytest.raises(StoreFailed):
         await store.about_you()
     await store.close()
+
+
+async def test_jobs(store: Store) -> None:
+    await store.keep_job("a", {"id": "a", "status": "running", "name": "मेरा दिन"})
+    await store.keep_job("a", {"id": "a", "status": "done", "steps": [{"id": 1}]})
+    await store.clean_up()
+    assert await store.jobs() == [{"id": "a", "status": "done", "steps": [{"id": 1}]}]
+    await store.forget_everything()
+    assert await store.jobs() == []

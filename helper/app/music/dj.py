@@ -2,12 +2,13 @@
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
-from typing import Literal
+from collections.abc import Awaitable, Callable, Coroutine
+from typing import Any, Literal
 
 from app.device.messages import FromHelper, MusicControl, MusicEvent, MusicPlay, Track
 from app.music.radio import Radio, RadioFailed, Station
 from app.music.songs import Song, Songs, SongsFailed
+from app.music.styles import Sorter, Style
 
 log = logging.getLogger("luca.music")
 
@@ -25,11 +26,17 @@ class MusicFailed(Exception):
 
 class Dj:
     def __init__(
-        self, radio: Radio, songs: Songs | None = None, start_within: float = START_WITHIN_S
+        self,
+        radio: Radio,
+        songs: Songs | None = None,
+        start_within: float = START_WITHIN_S,
+        sorter: Sorter | None = None,
     ) -> None:
         self._radio = radio
         self._songs = songs
         self._start_within = start_within
+        self._sorter = sorter
+        self._styles: dict[str, Style | None] = {}  # of the songs in the queue, as far as they are known
         self._queue: list[Station | Song] = []
         self._at = 0
         self._skips = 0
@@ -42,8 +49,8 @@ class Dj:
     def has_songs(self) -> bool:
         return self._songs is not None
 
-    async def play(self, query: str, kind: Kind, send: Send) -> str:
-        """Raises MusicFailed if nothing could be played."""
+    async def play(self, query: str, kind: Kind, send: Send, style: Style | None = None) -> str:
+        """Raises MusicFailed if nothing could be played. The style is what you know of the first one."""
         self._wish += 1
         try:
             if kind == "station" or kind == "style":
@@ -56,7 +63,33 @@ class Dj:
             raise MusicFailed(str(e)) from e
         self._queue, self._asked_for = queue, query
         self._at = self._skips = 0
+        self._styles = {}
+        songs = [e for e in queue if isinstance(e, Song)]
+        if songs and style:
+            self._styles[songs[0].id] = style
+        elif isinstance(queue[0], Station) and style:
+            self._styles = {e.id: style for e in queue}  # for those whose tags say nothing
+        self._sort(songs)
         return await self._until_one_plays(send)
+
+    def _sort(self, songs: list[Song]) -> None:
+        """Finds the styles meanwhile. A song that starts before has the ordinary music face."""
+        songs = [s for s in songs if s.id not in self._styles]
+        if not self._sorter or not songs:
+            return
+        styles = self._styles
+
+        async def sort() -> None:
+            assert self._sorter
+            found = await self._sorter.sort([s.title for s in songs])
+            styles.update(zip((s.id for s in songs), found, strict=True))
+
+        self._meanwhile(sort())
+
+    def _meanwhile(self, work: Coroutine[Any, Any, None]) -> None:
+        task = asyncio.create_task(work)
+        self._ahead.add(task)
+        task.add_done_callback(self._ahead.discard)
 
     async def next(self, send: Send) -> str:
         self._wish += 1
@@ -90,7 +123,9 @@ class Dj:
             log.warning("nothing more: %s", e)
             return
         if queue[-1] is song:  # nobody else was quicker
-            queue += [s for s in more if s.id not in had]
+            new = [s for s in more if s.id not in had]
+            queue += new
+            self._sort(new)
 
     async def _until_one_plays(self, send: Send) -> str:
         wish = self._wish
@@ -123,19 +158,21 @@ class Dj:
                 )
 
     async def _open(self, entry: Station | Song, send: Send) -> None:
+        style = self._styles.get(entry.id)
         if isinstance(entry, Station):
-            track, url = Track(track_id=entry.id, source="radio", title=entry.title), entry.url
+            style = entry.style or style
+            track, url = Track(track_id=entry.id, source="radio", title=entry.title, style=style), entry.url
         else:
-            track = Track(track_id=entry.id, source="youtube", title=entry.title, seconds=entry.seconds)
+            track = Track(
+                track_id=entry.id, source="youtube", title=entry.title, seconds=entry.seconds, style=style
+            )
             url = entry.link
         await send(MusicPlay(track=track, url=url))
 
     def _went_well(self, entry: Station | Song) -> None:
         self._skips = 0
         if isinstance(entry, Song) and entry is self._queue[-1]:  # the next one should follow at once
-            task = asyncio.create_task(self._add_more(entry))
-            self._ahead.add(task)
-            task.add_done_callback(self._ahead.discard)
+            self._meanwhile(self._add_more(entry))
 
     async def _skip(self, entry: Station | Song) -> bool:
         self._skips += 1

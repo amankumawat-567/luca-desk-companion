@@ -8,6 +8,7 @@ from pydantic import ConfigDict, Field
 from app.device.messages import MoodNudge, ShowFace
 from app.memory.memory import Memory
 from app.music.dj import Dj, MusicFailed
+from app.music.styles import Style
 from app.store.base import StoreFailed
 from app.tools.base import Args, Around, NoArgs, Risk, Tool, ToolFailed
 
@@ -101,26 +102,29 @@ async def _undo(args: NoArgs, around: Around) -> str:
     return await around.run_on_luca("undo", {})
 
 
+MoodFace = Literal[
+    "happy", "love", "excited", "curious", "gentle", "laughing", "crying", "shy", "wink", "surprised",
+    "confused", "starstruck", "cool",
+]  # fmt: skip
+FACE_SECONDS = {"wink": 1.5, "surprised": 2, "crying": 4, "confused": 5}
+
+
 class MoodArgs(Args):
-    face: Literal["happy", "love", "excited", "curious", "gentle"] | None = None
+    face: MoodFace | None = Field(
+        default=None,
+        description="laughing: a joke, yours or theirs. crying: a sad story. shy: they praise you. wink: you "
+        "tease. surprised: something unexpected. confused: you didn't catch it. starstruck: their favourite "
+        "artist comes up. cool: when asked to look cool",
+    )
     happiness: int = Field(default=0, ge=-10, le=10, description="Moves Luca's happiness a little")
 
 
 async def _mood(args: MoodArgs, around: Around) -> str:
     if args.face:
-        await around.send(ShowFace(name=args.face, seconds=3))
+        await around.send(ShowFace(name=args.face, seconds=FACE_SECONDS.get(args.face, 3)))
     if args.happiness:
         await around.send(MoodNudge(by=args.happiness))
     return "Done. Say nothing about it."
-
-
-class FindArgs(Args):
-    request: str = Field(max_length=300, description="What the user wants, in a few words")
-
-
-async def _find(args: FindArgs, around: Around) -> str:
-    await around.misses.add_miss(args.request)
-    raise ToolFailed("Luca cannot do that yet.")
 
 
 CORE: list[Tool[Any]] = [
@@ -131,6 +135,14 @@ CORE: list[Tool[Any]] = [
         TimerArgs,
         _timer,
         Risk.READ,
+        phrases=(
+            "wake me in ten minutes",
+            "countdown",
+            "remind me in",
+            "pomodoro",
+            "focus session",
+            "how long is left",
+        ),
     ),
     Tool(
         "alarm",
@@ -138,8 +150,16 @@ CORE: list[Tool[Any]] = [
         AlarmArgs,
         _alarm,
         Risk.READ,
+        phrases=("wake me up at seven", "ring every weekday", "get me up", "morning"),
     ),
-    Tool("stopwatch", "Luca's stopwatch.", StopwatchArgs, _stopwatch, Risk.READ),
+    Tool(
+        "stopwatch",
+        "Luca's stopwatch.",
+        StopwatchArgs,
+        _stopwatch,
+        Risk.READ,
+        phrases=("time how long I take", "how long I can hold it", "lap", "start counting"),
+    ),
     Tool(
         "settings",
         'Changes one of Luca\'s settings: brightness, volume, theme or quiet mode. For "a bit louder", '
@@ -147,6 +167,7 @@ CORE: list[Tool[Any]] = [
         ScreenArgs,
         _settings,
         Risk.READ,
+        phrases=("louder", "quieter", "dim the screen", "brighter", "change your look", "mute", "silent"),
     ),
     Tool(
         "roll",
@@ -154,6 +175,7 @@ CORE: list[Tool[Any]] = [
         RollArgs,
         _roll,
         Risk.READ,
+        phrases=("heads or tails", "pick a random number", "flip", "dice"),
     ),
     Tool(
         "undo",
@@ -161,21 +183,16 @@ CORE: list[Tool[Any]] = [
         NoArgs,
         _undo,
         Risk.READ,
+        phrases=("take that back", "no cancel that", "I did not mean it"),
     ),
     Tool(
         "mood",
-        "Shows a short face on Luca, or moves its happiness. Use it now and then, when something is "
-        "sweet, funny or sad.",
+        "Shows a short face on Luca, or moves its happiness. Use it when something is sweet, funny, sad or "
+        "surprising, or when asked for a face, and speak as well.",
         MoodArgs,
         _mood,
         Risk.READ,
-    ),
-    Tool(
-        "find",
-        "Looks for a way to do something the other tools cannot. Use it once, before saying you can't.",
-        FindArgs,
-        _find,
-        Risk.READ,
+        phrases=("cheer up", "look happy"),
     ),
 ]
 
@@ -211,12 +228,25 @@ def tavily_search(key: str) -> Tool[SearchArgs]:
         Risk.READ,
         9,
         True,
+        phrases=(
+            "news",
+            "weather",
+            "who won",
+            "match score",
+            "price of",
+            "look up",
+            "google",
+            "latest",
+            "recipe",
+        ),
     )
 
 
 class MusicArgs(Args):
     # The model leaves out what it may, and then there is no radio to go over to.
-    model_config = ConfigDict(json_schema_extra={"required": ["action", "query", "kind", "instead"]})
+    model_config = ConfigDict(
+        json_schema_extra={"required": ["action", "query", "kind", "instead", "sounds"]}
+    )
 
     action: Literal["play", "pause", "resume", "next", "stop"]
     query: str = Field(
@@ -236,6 +266,12 @@ class MusicArgs(Args):
         "one of hindi, bollywood, punjabi, tamil, telugu; hindi unless you are sure the song is in another "
         "language, and never from the artist's surname. Else a genre, such as rock, pop or jazz",
     )
+    sounds: Style | Literal[""] = Field(
+        default="",
+        description="For play: what it sounds like, for Luca's face. dance is also party and bhangra, hiphop "
+        "also rap, lofi also calm and jazz, romantic love songs, sad break-ups, focus classical. Empty if "
+        "you don't know",
+    )
 
 
 def music(dj: Dj) -> Tool[MusicArgs]:
@@ -250,7 +286,9 @@ def music(dj: Dj) -> Tool[MusicArgs]:
                 playing = await dj.next(around.send)
             else:
                 try:
-                    playing = await dj.play(args.query.strip() or "pop", args.kind, around.send)
+                    playing = await dj.play(
+                        args.query.strip() or "pop", args.kind, around.send, args.sounds or None
+                    )
                 except MusicFailed as e:
                     if args.kind in ("station", "style"):
                         raise
@@ -258,7 +296,7 @@ def music(dj: Dj) -> Tool[MusicArgs]:
                         raise ToolFailed(
                             f"{e} Call music again now, without asking, with kind style and a genre like it."
                         ) from e
-                    station = await dj.play(args.instead.strip(), "style", around.send)
+                    station = await dj.play(args.instead.strip(), "style", around.send, args.sounds or None)
                     around.end_soon()
                     return (
                         f"The song could not be had, so radio like it plays instead: {station}. Say both in "
@@ -280,6 +318,7 @@ def music(dj: Dj) -> Tool[MusicArgs]:
         run,
         Risk.READ,
         40,
+        phrases=("play a song", "put on something", "next track", "radio", "sing", "stop the song"),
     )
 
 
@@ -300,6 +339,7 @@ def forget_everything(memory: Memory) -> Tool[NoArgs]:
         NoArgs,
         forget,
         Risk.CHANGE,
+        phrases=("erase your memory", "delete what you know about me"),
         question=lambda _: "Forget everything about you?",
         must_say=lambda _: ["forget everything"],
     )
@@ -321,6 +361,7 @@ PRETEND: list[Tool[Any]] = [
         MessageArgs,
         _pretend_message,
         Risk.CHANGE,
+        phrases=("text", "tell", "whatsapp"),
         question=lambda a: f"Send to {a.to}: {a.text}",
         must_say=lambda a: [a.to, a.text],
     )

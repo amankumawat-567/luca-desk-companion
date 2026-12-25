@@ -62,6 +62,10 @@ class LucaLink:
         self._talk_task: asyncio.Task[None] | None = None
 
     @property
+    def talking(self) -> bool:
+        return self._talking is not None
+
+    @property
     def state(self) -> State:
         """As Luca last told it, with the timers moved on since."""
         passed = int(time.monotonic() - self._state_at)

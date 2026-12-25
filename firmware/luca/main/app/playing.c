@@ -73,7 +73,15 @@ static void open_soon(uint32_t now_ms) {
   phase(PLAYING_OPENING, now_ms);
 }
 
-bool playing_start(const char *id, const char *title, const char *url, bool is_song, uint32_t now_ms) {
+static mood_t style_face(const char *style) {
+  static const char *const NAMES[] = {"pop", "dance", "hiphop", "rock", "lofi", "romantic", "sad", "focus"};
+  for (int i = 0; i < 8; i++) {
+    if (!strcmp(style, NAMES[i])) return (mood_t)(MOOD_POP + i);
+  }
+  return MOOD_VIBING;  // not sure
+}
+
+bool playing_start(const char *id, const char *title, const char *url, const char *style, bool is_song, uint32_t now_ms) {
   const size_t length = strlen(url);
   if (length >= URL_MAX || (strncmp(url, "http://", 7) && strncmp(url, "https://", 8) && strncmp(url, "youtube:", 8))) return false;
   if (!id[0] || strlen(id) >= sizeof(s.id)) return false;
@@ -93,6 +101,7 @@ bool playing_start(const char *id, const char *title, const char *url, bool is_s
   s.is_song = is_song;
   s.from_ms = 0;
   open_soon(now_ms);
+  mood_player_style(&app.mood, style_face(style));
   return true;
 }
 

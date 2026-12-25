@@ -55,6 +55,9 @@ static struct {
   char confirm[72];        // the question's id; empty: none
   uint32_t confirm_until_ms;
 
+  char job[24];  // the one its dots are for
+  int job_steps, job_done;
+
   const char *sorry;
   uint32_t sorry_ms;
 
@@ -66,6 +69,8 @@ static struct {
 bool talking(void) { return s.conv.phase != CONV_OFF; }
 bool talking_is_asking(void) { return s.confirm[0] != 0; }
 const char *talking_sorry(void) { return s.sorry; }
+int talking_job_steps(void) { return talking() && s.job[0] ? s.job_steps : 0; }
+int talking_job_done(void) { return s.job_done; }
 
 // ---------------------------------------------------------------------------
 // What it tells the helper
@@ -89,7 +94,7 @@ static const char *mood_name(mood_t mood) {
   static const char *const NAMES[MOOD_COUNT] = {
       [MOOD_IDLE] = "content", [MOOD_DROWSY] = "sleepy", [MOOD_HAPPY] = "happy", [MOOD_SAD] = "sad",
       [MOOD_ASLEEP] = "asleep", [MOOD_ANNOYED] = "annoyed", [MOOD_CURIOUS] = "curious", [MOOD_EXCITED] = "excited",
-      [MOOD_LOVE] = "love", [MOOD_VIBING] = "happy"};
+      [MOOD_LOVE] = "love", [MOOD_VIBING] = "happy", [MOOD_BORED] = "bored"};
   return NAMES[mood] ? NAMES[mood] : "content";
 }
 
@@ -104,6 +109,8 @@ static cJSON *state(mood_t mood, uint32_t now_ms) {
     if (n > 2) snprintf(text + n - 2, sizeof(text) - n + 2, ":%02d", abs(atoi(text + n - 2)));  // +0530 to +05:30
     cJSON_AddStringToObject(o, "time", text);
   }
+  const wifi_time_status_t wifi = wifi_time_status();
+  if (wifi.town[0]) cJSON_AddStringToObject(o, "town", wifi.town);
   if (board_on_computer()) cJSON_AddTrueToObject(o, "charging");  // it can't tell a plain charger from none
   cJSON_AddStringToObject(o, "page", PAGES[app.page]);
   cJSON_AddStringToObject(o, "mood", mood_name(mood));
@@ -140,6 +147,13 @@ static cJSON *state(mood_t mood, uint32_t now_ms) {
     cJSON_AddItemToArray(alarms, one);
   }
   return o;
+}
+
+static void send_interrupt(void) {
+  cJSON *m = message("interrupt");
+  cJSON_AddStringToObject(m, "session", s.session);
+  cJSON_AddNumberToObject(m, "turn", talk_turn());
+  send(m);
 }
 
 static seen_t look(void) {
@@ -246,6 +260,7 @@ static void failed(conv_do_t why, uint32_t now_ms) {
     sound_play(&SND_NO_WIFI);
   } else if (why == CONV_NO_HELPER) {
     ESP_LOGW(TAG, "no helper");
+    mood_player_show(&app.mood, MOOD_WORRIED, now_ms);
     sorry(link_state() == LINK_WRONG_TOKEN ? "My token is wrong" : "Try me in a minute", now_ms);
   }
 }
@@ -293,7 +308,10 @@ static float within(float v, float min, float max) { return v < min ? min : (v >
 static void show_face(const cJSON *m, uint32_t now_ms) {
   static const struct { const char *name; mood_t mood; } FACES[] = {
       {"listening", MOOD_LISTENING}, {"curious", MOOD_CURIOUS}, {"excited", MOOD_EXCITED}, {"love", MOOD_LOVE},
-      {"happy", MOOD_HAPPY}, {"gentle", MOOD_LISTENING}, {"sleepy", MOOD_DROWSY}};
+      {"happy", MOOD_HAPPY}, {"gentle", MOOD_LISTENING}, {"sleepy", MOOD_DROWSY},
+      {"surprised", MOOD_SURPRISED}, {"laughing", MOOD_LAUGHING}, {"crying", MOOD_CRYING}, {"confused", MOOD_CONFUSED},
+      {"proud", MOOD_PROUD}, {"shy", MOOD_SHY}, {"wink", MOOD_WINK}, {"cool", MOOD_COOL}, {"worried", MOOD_WORRIED},
+      {"starstruck", MOOD_STARSTRUCK}};
   const char *name = text_in(m, "name");
   const uint32_t ms = (uint32_t)(within(number_in(m, "seconds"), 0.5f, 60) * 1000);
   if (!strcmp(name, "thinking")) {
@@ -343,13 +361,37 @@ static void problem(const cJSON *m, uint32_t now_ms) {
 static void music(const cJSON *m, uint32_t now_ms) {
   if (!strcmp(text_in(m, "type"), "music.play")) {
     const cJSON *track = cJSON_GetObjectItemCaseSensitive(m, "track");
-    if (!playing_start(text_in(track, "track_id"), text_in(track, "title"), text_in(m, "url"), !strcmp(text_in(track, "source"), "youtube"), now_ms)) ESP_LOGW(TAG, "no use for that link");
+    if (!playing_start(text_in(track, "track_id"), text_in(track, "title"), text_in(m, "url"), text_in(track, "style"), !strcmp(text_in(track, "source"), "youtube"), now_ms)) ESP_LOGW(TAG, "no use for that link");
     return;
   }
   const char *action = text_in(m, "action");
   if (!strcmp(action, "pause")) playing_pause(now_ms);
   else if (!strcmp(action, "resume")) playing_resume(now_ms);
   else if (!strcmp(action, "stop")) playing_stop(now_ms);
+}
+
+// The dots of a job at work. One that is over leaves them to the next.
+static void job(const cJSON *m) {
+  const char *id = text_in(m, "job"), *status = text_in(m, "status");
+  const bool works = !strcmp(status, "running") || !strcmp(status, "waiting_for_you");
+  if (works) {
+    snprintf(s.job, sizeof(s.job), "%s", id);
+    s.job_steps = (int)number_in(m, "of");
+    s.job_done = (int)number_in(m, "done");
+  } else if (!strcmp(s.job, id)) {
+    s.job[0] = 0;
+  }
+}
+
+// Something to tell: a soft sound and a face. It waits to be asked.
+static void chime(const cJSON *m, uint32_t now_ms) {
+  if (talking() || alarm_is_ringing() || app.alert) return;
+  const char *reason = text_in(m, "reason");
+  if (!strcmp(reason, "failed")) mood_player_show(&app.mood, MOOD_WORRIED, now_ms);
+  else if (!strcmp(reason, "question")) mood_player_react(&app.mood, MOOD_CURIOUS, 3000, now_ms);
+  else mood_player_show(&app.mood, MOOD_PROUD, now_ms);
+  sound_play(&SND_CHIME);
+  ESP_LOGI(TAG, "chime");
 }
 
 static void read_message(const char *text, uint32_t now_ms) {
@@ -362,6 +404,10 @@ static void read_message(const char *text, uint32_t now_ms) {
     problem(m, now_ms);
   } else if (!strcmp(type, "music.play") || !strcmp(type, "music.control")) {
     if (s.welcome) music(m, now_ms);
+  } else if (!strcmp(type, "job")) {
+    job(m);
+  } else if (!strcmp(type, "chime")) {
+    chime(m, now_ms);
   } else if (!talking()) {
     // Late words from a chat that is over.
   } else if (!strcmp(type, "face")) {
@@ -410,10 +456,7 @@ bool talking_touch(gesture_type_t g, uint32_t now_ms) {
     return g < GESTURE_SWIPE_UP;  // a swipe ends the chat, as ever
   }
   if (g == GESTURE_TAP && talk_speaking()) {
-    cJSON *m = message("interrupt");
-    cJSON_AddStringToObject(m, "session", s.session);
-    cJSON_AddNumberToObject(m, "turn", talk_turn());
-    send(m);
+    send_interrupt();
     talk_stop_voice(0);
     return true;
   }
@@ -485,6 +528,7 @@ void talking_tick(uint32_t now_ms) {
   const conv_do_t next = conversation_poll(&s.conv, wifi_joined(), s.welcome, now_ms);
   if (next == CONV_SAY_START) send_start(now_ms);
   else if (next != CONV_NOTHING) failed(next, now_ms);
+  if (talk_take_cut_in() && talking()) send_interrupt();
   talk_pump();
 
   if (talking()) {

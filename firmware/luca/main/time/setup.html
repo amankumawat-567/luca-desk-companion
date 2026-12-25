@@ -9,15 +9,15 @@ main{max-width:360px;margin:0 auto;padding:32px 20px}
 .eyes{display:flex;gap:10px;margin-bottom:20px}
 .eyes i{width:36px;height:44px;border-radius:14px;background:#ff9b49}
 h1{font-size:24px;margin:0 0 6px}
+h2{font-size:18px;margin:32px 0 0}
 p{margin:0 0 20px;color:#b89c88}
+#typed{margin-top:10px}
 label{display:block;margin:16px 0 6px}
 select,input,button{width:100%;box-sizing:border-box;font:inherit;padding:13px;border:0;border-radius:12px}
 select,input{background:#36261b;color:#fff1e4}
 button{margin-top:24px;background:#ff9b49;color:#100b08;font-weight:600}
 .show{display:flex;gap:10px;align-items:center;color:#b89c88}
 .show input{width:20px;height:20px}
-details{margin-top:20px}
-summary{color:#b89c88;padding:6px 0}
 .small{font-size:14px;margin:10px 0 0}
 [hidden]{display:none}
 </style>
@@ -32,13 +32,17 @@ summary{color:#b89c88;padding:6px 0}
 <label for="pass">Password</label>
 <input id="pass" type="password" maxlength="63" autocapitalize="off" autocorrect="off">
 <label class="show"><input id="show" type="checkbox">Show password</label>
-<details><summary>Talking to Luca (optional)</summary>
-<label for="helper">Your helper's address</label>
-<input id="helper" maxlength="127" inputmode="url" placeholder="my-helper.onrender.com" autocapitalize="off" autocorrect="off" spellcheck="false">
-<label for="token">Luca's token (DEVICE_TOKEN)</label>
-<input id="token" type="password" maxlength="95" autocomplete="off">
-<p class="small">Leave both empty to keep what Luca already has.</p>
-</details>
+<p class="small" id="known" hidden>Luca knows this one: leave the password empty.</p>
+<div id="place" hidden>
+<h2>Where you live (optional)</h2>
+<p class="small">For the weather, when you talk to Luca.</p>
+<label for="country">Country</label>
+<select id="country"></select>
+<div id="states"><label for="state">State</label><select id="state"></select></div>
+<label for="city">Town</label>
+<select id="city"></select>
+<input id="typed" maxlength="40" aria-label="Name of your town" placeholder="Name of your town" autocomplete="off" spellcheck="false" hidden>
+</div>
 <button>Save</button>
 <p id="err" role="alert" style="margin-top:14px;color:#fff1e4"></p>
 </form>
@@ -70,21 +74,76 @@ function posixTZ(){
 }
 if(typeof document!=='undefined'){
   const $=id=>document.getElementById(id), net=$('net');
-  const pick=()=>{$('other').hidden=net.value!==''};
+  let known='';
+  const name=()=>net.value||$('ssid').value;
+  const pick=()=>{$('other').hidden=net.value!=='';$('known').hidden=!known||name()!==known};
+  $('ssid').oninput=pick;
   net.onchange=pick;
   $('show').onchange=e=>{$('pass').type=e.target.checked?'text':'password'};
   fetch('/networks').then(r=>r.json()).then(list=>{
     list.forEach((n,i)=>{const o=document.createElement('option');o.value=o.textContent=n;net.insertBefore(o,net.lastElementChild)});
     net.selectedIndex=0;pick();
+  }).catch(()=>{}).then(()=>fetch('/now')).then(r=>r.json()).then(now=>{
+    if(known=now.ssid){
+      net.value=[...net.options].some(o=>o.value===known)?known:'';
+      if(!net.value) $('ssid').value=known;
+      pick();
+    }
+    return choosePlace(now.town);
   }).catch(()=>{});
+  // Country, state and town, from lists that Luca has with it: the phone has
+  // no internet while it is on Luca's network. "Pune, Maharashtra, IN" is what
+  // Luca keeps. Until all this has loaded nothing about it is saved, so that
+  // saving can't wipe what Luca has.
+  const ANY='*', get=c=>fetch('/places?c='+c).then(r=>r.json());
+  const fill=(el,list,first)=>{el.replaceChildren(...(first||[]).concat(list).map(([value,text])=>new Option(text,value)))};
+  let states={}, placeReady=false;
+  async function choosePlace(town){
+    const {zones,countries}=await get('zz'), had=town.split(', '), names=new Intl.DisplayNames(['en'],{type:'region'});
+    let cc=had.length>1&&countries.includes(had[had.length-1])?had.pop():'';
+    fill($('country'),countries.map(c=>[c,names.of(c)]).sort((a,b)=>a[1].localeCompare(b[1])),[['','Choose…']]);
+    $('country').value=cc||zones[Intl.DateTimeFormat().resolvedOptions().timeZone]||'';
+    $('country').onchange=()=>showCountry();
+    $('state').onchange=()=>showTowns();
+    $('city').onchange=()=>{$('typed').hidden=$('city').value!==ANY;if(!$('typed').hidden)$('typed').focus()};
+    await showCountry(had[1]);
+    if(town){
+      $('city').value=had[0];
+      if($('city').value!==had[0]||(had.length>1)!==!$('states').hidden){$('city').value=ANY;$('typed').value=had.join(', ');$('typed').hidden=false}
+    }
+    $('place').hidden=false;placeReady=true;
+  }
+  async function showCountry(state){
+    const cc=$('country').value;
+    placeReady=false;
+    states=cc?await get(cc).catch(()=>({})):{};
+    if(cc!==$('country').value) return;  // changed again meanwhile
+    const list=Object.keys(states);
+    $('states').hidden=list.length<2;
+    fill($('state'),list.map(s=>[s,s||'Other']),list.length<2?[]:[[ANY,'Choose…']]);
+    if(state in states) $('state').value=state;
+    showTowns();
+    placeReady=true;
+  }
+  function showTowns(){
+    const towns=states[$('state').value]||[];
+    fill($('city'),towns.map(t=>[t,t]),[['',towns.length||$('states').hidden?'Not set':'Choose a state first']]);
+    $('city').append(new Option('Not in the list…',ANY));
+    $('typed').hidden=true;
+  }
+  function place(){
+    const cc=$('country').value, city=$('city').value, typed=$('typed').value.trim();
+    if(city===ANY) return typed&&cc&&!typed.includes(',')?typed+', '+cc:typed;
+    return city&&[city,$('states').hidden?'':$('state').value,cc].filter(Boolean).join(', ');
+  }
   $('form').onsubmit=e=>{
     e.preventDefault();
-    const ssid=net.value||$('ssid').value, pass=$('pass').value;
+    const ssid=name(), pass=$('pass').value;
     if(!ssid) return $('err').textContent='Type the name of your network.';
     if(pass&&pass.length<8) return $('err').textContent='Wi-Fi passwords have at least 8 characters.';
-    const helper=$('helper').value.trim(), token=$('token').value.trim();
-    if(!helper!==!token) return $('err').textContent='Talking needs both the address and the token.';
-    fetch('/save',{method:'POST',body:new URLSearchParams({ssid,pass,tz:posixTZ(),helper,token})})
+    const form=new URLSearchParams({ssid,pass,tz:posixTZ()});
+    if(placeReady) form.set('town',place());
+    fetch('/save',{method:'POST',body:form})
       .then(async r=>{
         if(!r.ok) return $('err').textContent=await r.text();
         $('form').hidden=true;$('done').hidden=false;

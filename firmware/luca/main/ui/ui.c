@@ -68,7 +68,7 @@ static lv_obj_t *s_voice_tile[3], *s_voice_name[3];
 static lv_obj_t *s_voice_state, *s_quiet_state;
 static lv_obj_t *s_corner, *s_corner_dot[2];
 
-static lv_obj_t *s_wifi_line[3], *s_wifi_setup, *s_wifi_qr, *s_wifi_password;
+static lv_obj_t *s_wifi_line[4], *s_wifi_setup, *s_wifi_qr, *s_wifi_password;
 
 static const char *const DAYS[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
 static const char *const MONTHS[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
@@ -206,14 +206,15 @@ void ui_time_set(const struct tm *t) {
 }
 
 static void create_wifi(lv_obj_t *page) {
-  for (int i = 0; i < 3; i++) {
-    lv_obj_t *l = s_wifi_line[i] = text(page, 140, 88 + 36 * i, LV_TEXT_ALIGN_CENTER, "");
+  for (int i = 0; i < 4; i++) {
+    lv_obj_t *l = s_wifi_line[i] = text(page, 140, 70 + 36 * i, LV_TEXT_ALIGN_CENTER, "");
     lv_obj_set_x(l, 24);
     lv_obj_set_width(l, 232);
     lv_obj_set_height(l, lv_font_montserrat_24.line_height);
     lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
   }
   lv_obj_set_style_text_color(s_wifi_line[1], lv_color_hex(COLOR_TEXT_QUIET), 0);
+  lv_obj_set_style_text_color(s_wifi_line[3], lv_color_hex(COLOR_TEXT_QUIET), 0);
 
   s_wifi_setup = plain(page, 0, 0, 296, 240);
   lv_obj_t *card = box(s_wifi_setup, 24, 54, 132, 132, 10);
@@ -241,7 +242,7 @@ void ui_wifi_set(const wifi_time_status_t *w) {
 
   const bool setup = w->state == WIFI_TIME_SETUP;
   show(s_wifi_setup, setup);
-  for (int i = 0; i < 3; i++) show(s_wifi_line[i], !setup);
+  for (int i = 0; i < 4; i++) show(s_wifi_line[i], !setup);
   if (setup) {
     char code[64];
     int n = lv_snprintf(code, sizeof(code), "WIFI:T:WPA;S:" WIFI_SETUP_SSID ";P:%s;;", w->setup_password);
@@ -260,6 +261,9 @@ void ui_wifi_set(const wifi_time_status_t *w) {
   }
   lv_label_set_text(s_wifi_line[0], first);
   lv_label_set_text(s_wifi_line[1], w->ssid);
+  bool plain = true;  // the font has no other letters
+  for (const char *c = w->town; *c; c++) plain = plain && (unsigned char)*c < 0x80;
+  lv_label_set_text(s_wifi_line[3], plain ? w->town : "Your town is set");
   if (w->state == WIFI_TIME_OK) {
     struct tm t;
     localtime_r(&w->checked_at, &t);

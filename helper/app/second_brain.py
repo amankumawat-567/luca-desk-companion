@@ -3,7 +3,7 @@
 import json
 import logging
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Protocol
 
 import httpx
 
@@ -14,6 +14,10 @@ URL = "https://api.groq.com/openai/v1/chat/completions"
 
 class BrainFailed(Exception):
     pass
+
+
+class Brain(Protocol):
+    async def ask(self, instructions: str, text: str) -> dict[str, Any]: ...
 
 
 class SecondBrain:

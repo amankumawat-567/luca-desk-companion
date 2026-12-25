@@ -14,3 +14,6 @@ dependencies:
   espressif/media_lib_sal: "~1.0"
   # The connection to the helper.
   espressif/esp_websocket_client: "~1.9.0"
+  # Takes Luca's own voice out of what it hears. Later versions bring in a
+  # neural network library it doesn't need.
+  espressif/esp-sr: "2.3.1"

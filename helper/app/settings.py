@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     tavily_api_key: SecretStr | None = None
     groq_api_key: SecretStr | None = None  # without it, nothing is remembered between chats
 
+    composio_api_key: SecretStr | None = None  # with Groq's: reads your calendar, email and health
+
     # Both, or neither: then it keeps things in a file on this computer.
     supabase_url: str | None = Field(default=None, pattern=r"^https?://[^/\s]+/?$")
     supabase_secret_key: SecretStr | None = None
@@ -28,7 +30,7 @@ class Settings(BaseSettings):
 
     voice_model: str = "gemini-4-live"
     voice_model_backup: str = "gemini-3.8-live"
-    voice: str = "Zephyr"
+    voice: str = "Leda"
     job_model: str = "openai/gpt-oss-120b"
     job_model_backup: str = "qwen/qwen3.8-27b"
     # Google's needs a paid key: with a free one it ends every conversation at the start.

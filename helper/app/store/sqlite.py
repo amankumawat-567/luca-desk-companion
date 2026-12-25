@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from app.store.base import KEEP_CHATS, Chat, this_month
+from app.store.base import KEEP_CHATS, KEEP_JOBS, Chat, this_month
 
 TABLES = """
 create table if not exists settings (
@@ -17,6 +17,7 @@ create table if not exists about_you (
 create table if not exists chats (
   id integer primary key autoincrement, created_at text not null default current_timestamp,
   started_at text not null, ended_at text not null, summary text not null, delete_after text not null);
+create table if not exists jobs (id text primary key, body text not null, delete_after text not null);
 create table if not exists tool_misses (
   id integer primary key, created_at text not null default current_timestamp, request text not null);
 create table if not exists usage (
@@ -90,12 +91,23 @@ class SqliteStore:
 
     async def forget_everything(self) -> None:
         with self._db:
-            for table in ("about_you", "chats", "tool_misses"):
+            for table in ("about_you", "chats", "jobs", "tool_misses"):
                 self._db.execute(f"delete from {table}")
 
     async def clean_up(self) -> None:
         with self._db:
-            self._db.execute("delete from chats where delete_after <= ?", (_utc(datetime.now(UTC)),))
+            for table in ("chats", "jobs"):
+                self._db.execute(f"delete from {table} where delete_after <= ?", (_utc(datetime.now(UTC)),))
+
+    async def keep_job(self, id: str, body: dict[str, Any]) -> None:
+        with self._db:
+            self._db.execute(
+                "insert or replace into jobs values (?, ?, ?)",
+                (id, json.dumps(body), _utc(datetime.now(UTC) + KEEP_JOBS)),
+            )
+
+    async def jobs(self) -> list[dict[str, Any]]:
+        return [json.loads(row[0]) for row in self._db.execute("select body from jobs")]
 
     async def settings(self) -> dict[str, Any]:
         return {key: json.loads(value) for key, value in self._db.execute("select key, value from settings")}

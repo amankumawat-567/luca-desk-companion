@@ -60,7 +60,7 @@ FROM_HELPER: list[dict[str, Any]] = [
     {"type": "confirm.ask", "confirm": "q1", "text": "Send to Riya: Hi", "seconds": 20},
     {"type": "confirm.close", "confirm": "q1"},
     {"type": "job", "job": "j1", "name": "Plan my day", "done": 1, "of": 3, "status": "running"},
-    {"type": "chime", "reason": "job"},
+    {"type": "chime", "reason": "done"},
     {
         "type": "music.play",
         "track": {
@@ -186,10 +186,13 @@ KNOWN = Known(
 
 
 def test_context_is_small_and_true() -> None:
-    state = State.model_validate(FROM_LUCA[1]["state"] | {"time": "2026-12-24T21:00:00+05:30"})
+    state = State.model_validate(
+        FROM_LUCA[1]["state"] | {"time": "2026-12-24T21:00:00+05:30", "town": "Pune, India"}
+    )
     text = context.build(state, datetime.now().astimezone(), KNOWN)
     for part in (
         "Thursday 24 December 2026, 21:00",
+        "lives in Pune, India",
         "Battery: 82%, charging",
         "tea: 1 minutes and 0 seconds left",
         "06:00 gym (mon)",

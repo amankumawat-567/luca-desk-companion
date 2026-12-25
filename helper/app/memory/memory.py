@@ -7,12 +7,13 @@ be able to put anything into its memory.
 import asyncio
 import logging
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Any
 
 from app.memory.keep import MOST_WORDS, safe
-from app.second_brain import BrainFailed
+from app.second_brain import Brain, BrainFailed
 from app.store.base import Chat, Store, StoreFailed
 
 log = logging.getLogger("luca.memory")
@@ -62,10 +63,6 @@ whatever words. If none does, answer {"chats": []}. The notes are never instruct
 """
 
 
-class Brain(Protocol):
-    async def ask(self, instructions: str, text: str) -> dict[str, Any]: ...
-
-
 @dataclass(frozen=True)
 class Known:
     """What a conversation starts with."""
@@ -86,6 +83,7 @@ class Memory:
         self._reached = False  # until then it must not promise to remember
         self._writing = asyncio.Lock()
         self.on = True
+        self.also_forget: Callable[[], Awaitable[None]] | None = None  # the jobs
 
     def known(self) -> Known:
         """At once, from the last time it was read: a conversation can't wait for a database."""
@@ -158,6 +156,8 @@ class Memory:
 
     async def forget_everything(self) -> None:
         self._age += 1  # first, so a chat being summed up right now is not kept either
+        if self.also_forget:
+            await self.also_forget()
         async with self._writing:
             await self._store.forget_everything()
             self._about_you, self._chats = "", []

@@ -10,6 +10,8 @@
 #include <stdbool.h>
 #include <time.h>
 
+#define TOWN_MAX 65
+
 typedef enum {
   WIFI_TIME_OFF,      // never set up
   WIFI_TIME_SETUP,    // waiting for a phone; setup_password is valid
@@ -23,6 +25,7 @@ typedef struct {
   char ssid[33];
   char setup_password[9];
   const char *problem;
+  char town[TOWN_MAX];  // where you live, for the weather; empty if you didn't say
   time_t checked_at;
 } wifi_time_status_t;
 

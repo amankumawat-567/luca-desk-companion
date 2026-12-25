@@ -1,6 +1,7 @@
 #include "face/anim_timeline.h"
 
 #include <math.h>
+#include <stdbool.h>
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -55,5 +56,11 @@ face_params_t face_params_lerp(face_params_t a, face_params_t b, float t) {
   o.perk = lerpf(a.perk, b.perk, t);
   o.tilt = lerpf(a.tilt, b.tilt, t);
   o.ear_gy = lerpf(a.ear_gy, b.ear_gy, t);
+  // What is around the eyes goes first, and then comes what is new.
+  const bool leaving = t < 0.5f && (a.prop[0].kind || a.prop[1].kind);
+  for (int i = 0; i < FACE_PROPS; i++) {
+    o.prop[i] = leaving ? a.prop[i] : b.prop[i];
+    o.prop[i].show *= leaving ? 1.0f - 2.0f * t : t;
+  }
   return o;
 }

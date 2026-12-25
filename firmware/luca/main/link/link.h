@@ -18,7 +18,8 @@ typedef enum {
   LINK_WRONG_TOKEN,  // and still trying, now and then
 } link_state_t;
 
-// `on_sound` is called from another task, with whole binary frames.
+// A build can bring the helper's address and token along (see CMakeLists.txt);
+// they stay saved when a later one does not. `on_sound` is called from another task, with whole binary frames.
 void link_init(void (*on_sound)(const uint8_t *frame, size_t size));  // NVS must be initialised
 void link_save(const char *address, const char *token);               // and uses them from now on
 

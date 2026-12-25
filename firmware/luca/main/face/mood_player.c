@@ -3,6 +3,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include "face/anim_timeline.h"
+#include "face/more_faces.h"
 
 // Each mood is a formula of how long it has been playing: `u` is that time in
 // ms, and the result is a pose for both eyes.
@@ -323,7 +324,7 @@ static uint32_t blend_ms_for(mood_t from, mood_t to) {
       default: return 300;
     }
   }
-  if (to == MOOD_VIBING || from == MOOD_VIBING) return 300;
+  if (to == MOOD_VIBING || from == MOOD_VIBING || (from >= MOOD_POP && from <= MOOD_FOCUS)) return 300;
   switch (to) {
     case MOOD_DROWSY: return 500;
     case MOOD_ASLEEP: return 300;
@@ -356,7 +357,7 @@ static void set_background(mood_player_t *mp, mood_t mood, uint32_t now_ms) {
 }
 
 void mood_player_init(mood_player_t *mp, uint32_t now_ms) {
-  *mp = (mood_player_t){.beat_ms = 500, .last_tick_ms = now_ms, .next_accent_at_ms = now_ms + 30000};
+  *mp = (mood_player_t){.beat_ms = 500, .music_face = MOOD_VIBING, .last_tick_ms = now_ms, .next_accent_at_ms = now_ms + 30000};
   mood_model_init(&mp->feels, now_ms);
   set_background(mp, MOOD_IDLE, now_ms);
   mp->last_touched_ms = now_ms;
@@ -445,6 +446,12 @@ void mood_player_music(mood_player_t *mp, bool on, uint32_t now_ms) {
   mood_player_react(mp, MOOD_CURIOUS, 1500, now_ms);
 }
 
+void mood_player_style(mood_player_t *mp, mood_t face) { mp->music_face = face; }
+
+void mood_player_show(mood_player_t *mp, mood_t face, uint32_t now_ms) {
+  mood_player_react(mp, face, more_faces_ms(face), now_ms);
+}
+
 void mood_player_beat(mood_player_t *mp, float beat_ms, float ago_ms) {
   if (!(beat_ms >= 200 && beat_ms <= 2000)) return;
   mp->beat_ms = beat_ms;
@@ -493,6 +500,7 @@ void mood_player_shake(mood_player_t *mp, uint32_t now_ms) {
 #ifndef SLEEP_AFTER_MS
 #define SLEEP_AFTER_MS (10u * 60u * 1000u)
 #endif
+#define BORED_AFTER_MS (SLEEP_AFTER_MS / 2)
 
 // Background mood: left alone for 10 minutes Luca falls asleep and stays that
 // // way until touched or shaken; otherwise how it feels decides.
@@ -501,10 +509,17 @@ static void background_tick(mood_player_t *mp, uint32_t now_ms) {
   mood_model_tick(&mp->feels, now_ms);
   if (mp->music || mp->talk) mp->last_touched_ms = now_ms;  // not alone
   if (mp->chosen) return;  // holds until Auto is picked
+  if (mp->playing == MOOD_ASLEEP || mp->playing == MOOD_BORED) mp->next_accent_at_ms = now_ms + 12000;  // let it wake first
   if (mood_player_left_alone(mp, now_ms)) {
     if (mp->playing != MOOD_ASLEEP) set_background(mp, MOOD_ASLEEP, now_ms);
     return;
   }
+  const bool wakeful = !mood_model_sleepy(&mp->feels) && (mp->feels.zone == ZONE_CONTENT || mp->feels.zone == ZONE_LIVELY);
+  if (wakeful && now_ms - mp->last_touched_ms >= BORED_AFTER_MS) {
+    if (mp->playing != MOOD_BORED) set_background(mp, MOOD_BORED, now_ms);
+    return;
+  }
+  if (mp->playing == MOOD_BORED) set_background(mp, MOOD_IDLE, now_ms);
   // A new feeling shows at once; one touch may have changed it since last time.
   if (mp->feels.zone != mp->zone_shown || mp->feels.zone != was) {
     mp->zone_shown = mp->feels.zone;
@@ -593,6 +608,7 @@ static layer_t top_layer(mood_player_t *mp, uint32_t now_ms) {
 
 // One face, `u` ms after it began.
 static face_params_t eval(mood_player_t *mp, mood_t mood, uint32_t u, uint32_t now_ms) {
+  if (more_faces_has(mood)) return more_faces_eval(mood, rest(), u, mp->beats);
   switch (mood) {
     case MOOD_DROWSY: return eval_drowsy(now_ms, u);
     case MOOD_ASLEEP: return eval_asleep(now_ms);
@@ -616,7 +632,7 @@ face_params_t mood_player_tick(mood_player_t *mp, uint32_t now_ms) {
   mp->last_tick_ms = now_ms;
   const float catch_up = mp->beats_behind * fminf(1, took_ms / 300);
   mp->beats_behind -= catch_up;
-  mp->beats = fmodf(mp->beats + took_ms / mp->beat_ms + catch_up + 2, 2.0f);
+  mp->beats = fmodf(mp->beats + took_ms / mp->beat_ms + catch_up + 4, 4.0f);
   mp->loudness += (mp->voice - mp->loudness) * (1.0f - expf(-took_ms / 45.0f));
 
   const layer_t layer = top_layer(mp, now_ms);
@@ -629,7 +645,8 @@ face_params_t mood_player_tick(mood_player_t *mp, uint32_t now_ms) {
     face = mp->reaction;
     t0_ms = mp->reaction_t0_ms;
   } else if (layer == LAYER_BACKGROUND && mp->music) {
-    face = MOOD_VIBING;
+    face = mp->music_face;
+    t0_ms = mp->music_t0_ms;
   }
 
   const bool layer_changed = layer != mp->shown_layer;

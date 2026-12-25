@@ -16,9 +16,9 @@ endif()
 idf_component_register(
     SRCS ${SOURCES} ${MODEL_SOURCE}
     INCLUDE_DIRS "."
-    REQUIRES driver esp_driver_usb_serial_jtag esp_adc esp_lcd esp_timer esp_lcd_jd9853 esp_lvgl_port lvgl nvs_flash esp_wifi esp_netif esp_event json mbedtls esp_app_format esp_websocket_client esp_http_client esp-tls esp_http_server lwip esp-tflite-micro esp-micro-speech-features esp_player esp_audio_render gmf_audio gmf_core media_lib_sal
+    REQUIRES driver esp_driver_usb_serial_jtag esp_adc esp_lcd esp_timer esp_lcd_jd9853 esp_lvgl_port lvgl nvs_flash esp_wifi esp_netif esp_event json mbedtls esp_app_format esp_websocket_client esp_http_client esp-tls esp_http_server lwip esp-tflite-micro esp-micro-speech-features esp_player esp_audio_render gmf_audio gmf_core media_lib_sal esp-sr
     EMBED_TXTFILES "time/setup.html"
-    EMBED_FILES ${SPOKEN}
+    EMBED_FILES "time/places.bin" ${SPOKEN}
 )
 
 set_source_files_properties(${MODEL_SOURCE} PROPERTIES
@@ -42,6 +42,11 @@ if(LUCA_SOAK_URL)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE LUCA_SOAK_URL="${LUCA_SOAK_URL}")
 endif()
 
+# idf.py -DLUCA_HELPER_URL=my-helper.onrender.com -DLUCA_HELPER_TOKEN=... build
+# flash — tells Luca where its helper is, and saves it there. Later builds can
+# leave both out (-DLUCA_HELPER_URL=). The token ends up inside that build, so
+# don't give it to anybody.
+#
 # idf.py -DLUCA_SELFTEST=11 -DLUCA_HELPER_URL=192.168.1.20:8010
 # -DLUCA_HELPER_TOKEN=... -DLUCA_SPOKEN=/path/to/spoken.pcm build — saves the
 # helper without a phone, and talks to it with that sound instead of the

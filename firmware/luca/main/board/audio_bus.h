@@ -1,6 +1,10 @@
 // The I2S bus the speaker and the microphones share: one clock, one wire each
-// way. 48 kHz, 16 bit, stereo, which suits music; microphone.c and the mixer
-// convert for everything that speaks 16 or 24 kHz.
+// way. 48 kHz, stereo, which suits music; microphone.c and the mixer convert
+// for everything that speaks 16 or 24 kHz.
+//
+// Both ways have to look the same to the I2S driver, and the microphones' chip
+// sends four channels: so each side is 32 bits wide. Out, the sound is in the
+// upper half; in, each half is a channel.
 #pragma once
 
 #include <stdbool.h>
