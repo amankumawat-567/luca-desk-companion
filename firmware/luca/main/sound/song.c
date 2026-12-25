@@ -32,6 +32,7 @@ static const char *TAG = "luca-song";
 #define WORK_BYTES (192 * 1024)   // the answer about a song is some 65 KB
 #define AHEAD_BYTES (256 * 1024)  // about 40s
 #define PIECE_BYTES 100000        // asked for once there is room, so no link hangs around half read
+#define TALK_BYTES 32768          // some 5s: all it gets while you talk, or Luca's voice comes too late
 #define FRAMES 1024               // in one part of the file; 10s have 215 or 430
 #define FRAME_BYTES 0x2000
 #define PCM_BYTES 8192            // 2048 samples, stereo
@@ -139,9 +140,12 @@ static bool look_up(bool fresh) {
 
 // Opens the next piece, once there is room for it.
 static bool next_piece(void) {
-  const uint32_t left = s->size - s->at, first = s->from_ms && !s->at ? 4096 : PIECE_BYTES;
+  const uint32_t left = s->size - s->at, first = s->from_ms && !s->at ? 4096 : speaker_music_held() ? TALK_BYTES : PIECE_BYTES;
   const uint32_t want = left < first ? left : first;
-  while (!s->quit && xStreamBufferSpacesAvailable(s->ahead) < want + want / 8) vTaskDelay(pdMS_TO_TICKS(100));
+  while (!s->quit && (xStreamBufferSpacesAvailable(s->ahead) < want + want / 8 ||
+                      (speaker_music_held() && xStreamBufferBytesAvailable(s->ahead) >= TALK_BYTES / 4))) {
+    vTaskDelay(pdMS_TO_TICKS(100));
+  }
   while (!s->quit && s->tries++ < TRIES) {
     if (!s->web) s->web = web_open(s->url);
     if (!s->web) return false;

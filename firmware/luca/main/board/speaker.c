@@ -40,7 +40,9 @@ static volatile uint32_t s_gaps;
 static volatile TickType_t s_music_since;
 
 #define VOICE_BYTES (24000 * 2 * 30)        // it comes faster than it is spoken
-#define VOICE_FIRST (24000 * 2 * 120 / 1000)  // in hand before it starts
+#define VOICE_MS(ms) (24000 * 2 * (ms) / 1000)
+#define VOICE_FIRST_MS 200  // in hand before it starts...
+#define VOICE_AGAIN_MS 400  // ...and after it ran dry: one pause is better than many
 static StreamBufferHandle_t s_voice;
 static volatile bool s_voice_playing, s_voice_stop;
 static volatile float s_voice_level;
@@ -150,6 +152,7 @@ bool speaker_music(bool on) {
 void speaker_music_end(void) { s_music_ending = true; }
 void speaker_music_hush(bool on) { s_hush = on; }
 void speaker_music_hold(bool on) { s_hold = on; }
+bool speaker_music_held(void) { return s_hold; }
 uint32_t speaker_music_ms(void) { return s_music_pieces * (MIX_FRAMES * 1000 / 48000); }
 bool speaker_music_flowing(void) { return s_flowing; }
 bool speaker_music_beat(float *beat_ms, float *ago_ms) { return beat_find(&s_beat, beat_ms, ago_ms); }
@@ -189,6 +192,7 @@ static bool next_voice(int16_t out[MIX_VOICE]) {
   static bool flowing;
   static TickType_t sounded, waiting_since;
   static bool waiting;
+  static int first_ms = VOICE_FIRST_MS;
   const TickType_t now = xTaskGetTickCount();
   const size_t want = MIX_VOICE * sizeof(int16_t);
   size_t have = xStreamBufferBytesAvailable(s_voice);
@@ -197,9 +201,11 @@ static bool next_voice(int16_t out[MIX_VOICE]) {
   if (have && !flowing && !waiting) waiting_since = now;
   waiting = have && !flowing;
   // A few words may be less than it likes to have in hand.
-  const bool start = have >= VOICE_FIRST || (waiting && now - waiting_since > pdMS_TO_TICKS(250));
+  const bool start = have >= VOICE_MS(first_ms) || (waiting && now - waiting_since > pdMS_TO_TICKS(first_ms + 100));
   if (stop && !flowing) have = 0;
   if (!have || (!flowing && !start)) {
+    if (flowing) first_ms = VOICE_AGAIN_MS;
+    if (stop || now - sounded > pdMS_TO_TICKS(3000)) first_ms = VOICE_FIRST_MS;  // the next answer
     if (stop) {
       while (xStreamBufferReceive(s_voice, out, want, 0)) {}
       s_voice_stop = false;

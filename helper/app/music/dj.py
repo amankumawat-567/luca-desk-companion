@@ -13,6 +13,7 @@ from app.music.styles import Sorter, Style
 log = logging.getLogger("luca.music")
 
 START_WITHIN_S = 9.5  # Luca itself gives up after 8
+SONG_LONGER_S = 6  # and after 14 for a song
 MOST_SKIPS = 3  # in a row, before giving up
 MOST_SONG_SKIPS = 2  # then a station takes over
 
@@ -155,7 +156,8 @@ class Dj:
             try:
                 if wish == self._wish:
                     await self._open(entry, send)
-                    async with asyncio.timeout(self._start_within):
+                    longer = SONG_LONGER_S if isinstance(entry, Song) else 0
+                    async with asyncio.timeout(self._start_within + longer):
                         playing = await mine[1]
             except TimeoutError:
                 pass

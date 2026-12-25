@@ -15,6 +15,7 @@
 static const char *TAG = "luca-playing";
 
 #define OPEN_MS 8000       // to the first sound
+#define SONG_OPEN_MS 14000 // the same: it takes three links, and Wi-Fi has its moments
 #define SILENT_MS 10000    // in the middle, before it counts as gone
 #define WIFI_MS 45000      // to get back on the network
 #define OTHER_MS 20000     // for the helper to find something else
@@ -182,7 +183,7 @@ void playing_tick(uint32_t now_ms) {
         }
         s.heard_ms = s.beat_ms = now_ms;
         tell("started");
-      } else if (gone || age > OPEN_MS) {
+      } else if (gone || age > (s.is_song ? SONG_OPEN_MS : OPEN_MS)) {
         lost(now_ms);
       }
       break;
