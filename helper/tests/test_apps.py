@@ -1,6 +1,7 @@
 """Calendar, email and health, without the network: what is asked for, and who gets to see what."""
 
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -119,19 +120,34 @@ async def test_emails_reach_only_the_second_brain_and_codes_nobody() -> None:
     assert "482913" not in seen and "29 13" not in seen
 
 
+async def test_answers_that_come_shortened() -> None:
+    mail = {"messageId": "1", "sender": "Priya", "subject": "Trip", "labelIds": ["UNREAD", "...2 more items"]}
+    cut = {"data_preview": {"messages": [mail, "...3 more items"]}}
+    brain = ScriptedBrain(answer="Priya wrote.")
+    assert await run(tool("email", Google(cut, cut), brain)) == "Priya wrote."
+    assert "more items" not in brain.asked[0] and "There are more emails" in brain.asked[0]
+    event = {"summary": "Standup", "start": {"dateTime": "2026-12-25T10:00:00+05:30"}}
+    brain = ScriptedBrain(answer="Standup at ten.")
+    google = Google({"data_preview": {"items": [event, "...9 more items"]}})
+    assert await run(tool("calendar", google, brain)) == "Standup at ten."
+    assert "There are more events" in brain.asked[0]
+
+
 async def test_health_says_when_there_is_nothing_and_what_is_missing() -> None:
     brain = ScriptedBrain(answer="You slept seven hours.")
     empty: dict[str, Any] = {"items": []}
-    assert "no data" in await run(tool("health", Google(empty, empty, empty, empty, empty), brain))
+    assert "no data" in await run(tool("health", Google(*[empty] * 7), brain))
     assert not brain.asked
     steps = {"items": [{"count": 8000, "note": None}]}
-    google = Google(steps, None, empty, {"items": [{"minutes": 420}]}, empty)
+    burned = {"items": [{"totalCalories": {"kcalSum": 1850}}]}
+    google = Google(steps, None, empty, burned, empty, {"items": [{"minutes": 420}]}, empty)
     assert await run(tool("health", google, brain), days=1) == "You slept seven hours."
     assert google.asked[0]["arguments"]["range"] == {
         "start": {"date": {"year": 2026, "month": 12, "day": 25}},
         "end": {"date": {"year": 2026, "month": 12, "day": 26}},
     }
     assert "8000" in brain.asked[0] and "heart rate: could not be read" in brain.asked[0]
+    assert re.search("calories burned in all.*1850", brain.asked[0])
 
 
 async def test_what_luca_says_when_it_fails() -> None:
@@ -203,6 +219,7 @@ SENTENCES = [
     ("find the invoice from the electricity company", "email"),
     ("how many steps did I walk today", "health"),
     ("how did I sleep last night", "health"),
+    ("how many calories did I burn today", "health"),
     ("what was my heart rate", "health"),
     ("give me my morning brief", "job"),
     ("help me plan my day", "job"),

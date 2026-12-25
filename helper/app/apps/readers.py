@@ -101,7 +101,7 @@ def app_tools(apps: Composio, brain: Brain, now: Now, words: int = SPOKEN_WORDS)
         assert found is not None
         looked = f"Looked at {start:%A %d %B} and the {args.days - 1} days after it."
         lines = [json.dumps(e, ensure_ascii=False) for e in map(_event, found.get("items") or []) if e]
-        more = "\nThere are more events after these." if found.get("nextPageToken") and lines else ""
+        more = "\nThere are more events after these." if _goes_on(found) and lines else ""
         return await answer(
             "calendar", args.question, f"{looked}\n" + ("\n".join(lines) or "No events.") + more
         )
@@ -117,7 +117,7 @@ def app_tools(apps: Composio, brain: Brain, now: Now, words: int = SPOKEN_WORDS)
         emails = {m.get("messageId"): m for m in (begun or {}).get("messages") or []}
         emails |= {m.get("messageId"): m for m in (full or {}).get("messages") or []}
         lines = [json.dumps(_email(m), ensure_ascii=False) for m in emails.values()]
-        more = "\nThere are more emails than these." if (begun or {}).get("nextPageToken") and lines else ""
+        more = "\nThere are more emails than these." if _goes_on(begun or {}) and lines else ""
         text = f"Searched for: {args.search}\n" + ("\n".join(lines) or "No emails.") + more
         return await answer("email", args.question, text)
 
@@ -125,7 +125,13 @@ def app_tools(apps: Composio, brain: Brain, now: Now, words: int = SPOKEN_WORDS)
         tomorrow = now().date() + timedelta(days=1)
         first = tomorrow - timedelta(days=args.days)
         between = {"start": {"date": _day(first)}, "end": {"date": _day(tomorrow)}}
-        rolled = {"steps": "steps", "heart rate": "heart-rate", "distance": "distance"}
+        rolled = {
+            "steps": "steps",
+            "heart rate": "heart-rate",
+            "distance": "distance",
+            "calories burned in all, at rest too": "total-calories",
+            "calories burned by moving": "active-energy-burned",
+        }
         listed = {"sleep": "sleep", "exercise": "exercise"}
         calls: list[tuple[str, dict[str, Any]]] = [
             ("GOOGLE_HEALTH_DAILY_ROLL_UP_DATA_POINTS", {"data_type": t, "range": between})
@@ -140,6 +146,7 @@ def app_tools(apps: Composio, brain: Brain, now: Now, words: int = SPOKEN_WORDS)
         for name, data in zip([*rolled, *listed], found, strict=True):
             items = (data or {}).get("items") or []
             text = json.dumps(_without_empty(items), ensure_ascii=False)[: MOST_TEXT // len(calls)]
+            text += " and more, left out here" if _goes_on(data or {}) and items else ""
             parts.append(f"{name}: {'could not be read' if data is None else text if items else 'nothing'}")
         if all(p.endswith(": nothing") for p in parts):
             return "Google Health is connected, but it holds no data yet. A phone or watch must sync to it."
@@ -173,13 +180,17 @@ def app_tools(apps: Composio, brain: Brain, now: Now, words: int = SPOKEN_WORDS)
         ),
         tool(
             "health",
-            "Reads the user's Google Health: steps, sleep, heart rate, distance, exercise.",
+            "Reads the user's Google Health: steps, calories burned, sleep, heart rate, distance, exercise.",
             HealthArgs,
             health,
-            "how did I sleep", "how many steps today", "how far did I walk", "pulse", "workout", "run",
-            "fitness", "active", "slept",
+            "how did I sleep", "how many steps today", "how many calories did I burn", "how far did I walk",
+            "pulse", "workout", "run", "fitness", "active", "slept",
         ),
     ]  # fmt: skip
+
+
+def _goes_on(found: dict[str, Any]) -> bool:
+    return bool(found.get("nextPageToken") or found.get("shortened"))
 
 
 def _event(e: dict[str, Any]) -> dict[str, Any] | None:

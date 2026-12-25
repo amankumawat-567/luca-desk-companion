@@ -6,6 +6,7 @@ The key can do far more than read, so what may be called is written down here, a
 import asyncio
 import json
 import logging
+import re
 from typing import Any
 
 import httpx
@@ -25,6 +26,9 @@ ALLOWED = frozenset(
         "OPENWEATHER_API_GET5_DAY_FORECAST",
     }
 )
+
+
+_LEFT_OUT = re.compile(r"\s*(\.\.\.|…)\s*\d+ more items?\s*")
 
 
 class AppFailed(Exception):
@@ -53,7 +57,7 @@ class Composio:
         try:
             result = (await self._ask([{"tool_slug": name, "arguments": args}]))["data"]["results"][0]
             response = result["response"]
-            data = response.get("data") or response.get("data_preview") or {}
+            data = response.get("data") or _whole(response.get("data_preview")) or {}
             if response.get("successful") and isinstance(data, dict):
                 return data
             failed = "it failed"
@@ -87,3 +91,22 @@ class Composio:
             raise AppFailed(str(e.response.status_code)) from e
         except (httpx.HTTPError, ValueError, LookupError, TypeError) as e:
             raise AppFailed(type(e).__name__) from e
+
+
+def _whole(preview: Any) -> Any:
+    """A shortened answer without the notes, such as "...3 more items", that end its lists. If the
+    list of what was asked for is one of them, it says so: "shortened" is true."""
+    if not isinstance(preview, dict):
+        return preview
+    cut = any(isinstance(v, list) and any(map(_is_note, v)) for v in preview.values())
+    return _without_notes(preview) | ({"shortened": True} if cut else {})
+
+
+def _is_note(value: Any) -> bool:
+    return isinstance(value, str) and _LEFT_OUT.fullmatch(value) is not None
+
+
+def _without_notes(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: _without_notes(v) for k, v in value.items()}
+    return [_without_notes(v) for v in value if not _is_note(v)] if isinstance(value, list) else value
