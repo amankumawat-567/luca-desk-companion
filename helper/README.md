@@ -87,7 +87,13 @@ The free plan is enough. Keep no payment card on the account: then Render stops 
 1. Set up Supabase as above. Render keeps no files, so without it Luca forgets at every restart.
 2. In Render, choose New, then Blueprint, and this repository. It reads [render.yaml](../render.yaml) and asks for each value in your `.env`.
 3. When it is live, open `https://<its address>/health`. It should say `{"ok":true}`, and `/health/db` too.
-4. The free plan sleeps after 15 minutes without a visit. Have a free monitor such as [cron-job.org](https://cron-job.org) open `/health` every 5 minutes.
+4. The free plan sleeps after 15 minutes without a visit. Have a free monitor such as [cron-job.org](https://cron-job.org) open `/health` every 5 minutes. To see that it does, wait a quarter of an hour, then:
+
+   ```bash
+   curl -H "Authorization: Bearer $OWNER_TOKEN" https://<its address>/v1/status
+   ```
+
+   Under `health_visits`, the monitor's `every_s` should be about 300. If `up_s` is small though you deployed nothing, the helper had been asleep.
 5. Flash Luca as under "Connect Luca", with `<its address>`, without `https://`, as `LUCA_HELPER_URL`.
 
 It starts again with each push to the branch it follows, after the tests pass. That ends any conversation.

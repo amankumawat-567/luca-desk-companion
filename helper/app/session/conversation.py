@@ -43,6 +43,7 @@ from app.session.live import (
 log = logging.getLogger("luca.session")
 
 BACKLOG_S = 8  # sound kept while the model is being reached
+WORDS_S = 0.4  # of sound: more than the end of "Hey Luca", which comes along too
 
 
 @dataclass(frozen=True)
@@ -58,7 +59,9 @@ class Limits:
     quiet_for_music_at_most: float = 4
     goodbye: float = 14 * 60 + 40
     longest: float = 15 * 60
-    thinking: float = 1
+    thinking: float = 0.4  # after your last word: the sign that you were heard
+    thinking_first: float = 2  # for a sound that may not have been words; those take a moment to be read
+    thinking_shown: float = 8  # by one message; sent again while it goes on
     pause_for_news: float = 1.5  # nobody has spoken for this long, so a finished job can be told
     tick: float = 0.1
 
@@ -110,7 +113,7 @@ class Conversation:
         self._speaking = False  # between voice.start and voice.end
         self._muted = False  # the rest of this answer is not wanted
         self._asked_at: float | None = None  # you spoke, and have had no answer yet
-        self._thinking_shown = False
+        self._thinking_until = 0.0  # as far as Luca was told; 0: it is not shown
         self._said_goodbye = False
         self._ends_at: float | None = None  # its work is done
         self._answered_since_done = False
@@ -298,7 +301,7 @@ class Conversation:
                     (now - self._hearing.last_loud) * 1000,
                 )
         self._asked_at = None
-        self._thinking_shown = False
+        self._thinking_until = self._hearing.loud_s = 0.0
         for start in range(0, len(pcm), sound.DOWN_FRAME):
             frame = sound.pack(sound.VOICE, self._turn, pcm[start : start + sound.DOWN_FRAME])
             await self._luca.send_sound(frame)
@@ -402,12 +405,27 @@ class Conversation:
             now = time.monotonic()
             age = now - self._started
             waiting_since = max(self._asked_at, self._speaking_until) if self._asked_at is not None else now
+            if self._asked_at is None and self._calls:  # "let me check" was said, and it still does
+                waiting_since = self._speaking_until
             loud = self._hearing.last_loud
             if loud is not None:
                 waiting_since = max(waiting_since, loud)
-            if now - waiting_since > limits.thinking and not self._thinking_shown and not self._gate.asking:
-                self._thinking_shown = True
-                await self._luca.send(ShowFace(name="thinking", seconds=limits.quiet))
+            # Until the answer comes, however long that takes: a Luca that looks idle gets asked again.
+            if now - waiting_since > limits.thinking and not self._gate.asking:
+                self._hearing.loud_s = 0.0
+                if now > self._thinking_until - limits.thinking_shown / 4:
+                    self._thinking_until = now + limits.thinking_shown
+                    await self._luca.send(ShowFace(name="thinking", seconds=limits.thinking_shown))
+            elif loud is None:
+                pass
+            elif now - loud > limits.thinking:
+                if self._hearing.loud_s >= WORDS_S and not self._gate.asking:
+                    self._hearing.loud_s = 0.0
+                    self._thinking_until = now + limits.thinking_first
+                    await self._luca.send(ShowFace(name="thinking", seconds=limits.thinking_first))
+            elif self._thinking_until > now:
+                self._thinking_until = 0.0  # you go on speaking, so it listens again
+                await self._luca.send(ShowFace(name="thinking", seconds=0.5))
 
             if age > limits.longest:
                 self._finish("time")

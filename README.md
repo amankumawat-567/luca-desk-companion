@@ -116,7 +116,7 @@ Choose Talk on the Voice page in settings, say “Hey Luca” and carry on.
 | --- | --- |
 | “Set a timer for ten minutes”, “Wake me at 7 on weekdays” | Sets it, and goes to that page |
 | “Make it brighter”, “Roll the dice” | Does it. “Cancel” takes back the last change |
-| “Play Tum Hi Ho”, “Some jazz radio”, “Next”, “Stop the music” | Plays it, with a face for the kind of music |
+| “Play Tum Hi Ho”, “Put on some chill vibes”, “Play the playlist Lofi Girl”, “Some jazz radio”, “Next”, “Stop the music” | Plays it, with a face for the kind of music |
 | “What's in the news?”, “Will it rain tomorrow?” | Looks it up |
 | “What's my next meeting?”, “Any mail from Priya?” | Reads your calendar or email. It can't change them |
 | “Give me my morning brief” | Works on it in the background, with a dot for each step, and tells you when it is done |
@@ -126,7 +126,7 @@ Talk over Luca, or tap, to stop it speaking. Above half volume only a tap works:
 
 Plugged into a computer, Luca stays connected and answers in a second or two. Otherwise it joins Wi-Fi after hearing its name, which takes 3 to 4 seconds more. If Wi-Fi or the helper is missing, everything on Luca itself carries on.
 
-**Music.** Ask for a song, an artist, an album or a film, and more like it follows; or for a kind of music or a radio station. Luca nods to the beat. Tap the music page, or pat its face, to pause; tap the page to go on. Music goes silent while Luca listens to you, and an alarm pauses it. The stations are free and come from [radio-browser.info](https://www.radio-browser.info). Songs come from YouTube, over your own Wi-Fi; the helper only finds them. See [helper/README.md](helper/README.md#songs).
+**Music.** Ask for a song, an album, a film or a public YouTube playlist, and that is what plays. Ask for an artist, a mood or a kind of music, and it goes on with more like it. Say “radio” for a radio station. Luca nods to the beat. Tap the music page, or pat its face, to pause; tap the page to go on. Music goes silent while Luca listens to you, and an alarm pauses it. The stations are free and come from [radio-browser.info](https://www.radio-browser.info). Songs come from YouTube, over your own Wi-Fi; the helper only finds them. See [helper/README.md](helper/README.md#songs).
 
 > [!WARNING]
 > **Songs are for personal use only.** Luca streams them from YouTube without permission from YouTube, which is against its terms of service, and the songs belong to their owners. Don't use this commercially, don't offer it to other people as a service, and don't use it to keep or share copies. You use it at your own risk.

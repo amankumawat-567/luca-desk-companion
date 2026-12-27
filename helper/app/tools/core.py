@@ -252,12 +252,13 @@ class MusicArgs(Args):
     query: str = Field(
         default="", max_length=100, description="For play: what to look for, in English letters"
     )
-    kind: Literal["station", "style", "song", "artist", "album"] = Field(
+    kind: Literal["station", "radio", "style", "song", "artist", "album", "playlist"] = Field(
         default="style",
-        description="For play. song: one song by name, and its artist if known; songs like it follow. "
-        "artist: songs by them. album: a film's or band's album. station: a radio station by name. "
-        "style: radio, when no song, artist or album was named. Then query is a genre or language in one "
-        "or two words; for a mood, name a genre that fits it, such as ballads or ambient",
+        description="For play. song: only that song, by its name, and its artist if known. "
+        "artist: songs by them. album: a film's or band's album. playlist: a YouTube playlist by name. "
+        "style: a mood, genre or language, when nothing was named; query is it in one to three words, such "
+        "as chill vibes or hindi romantic. Only if the user says radio or station: radio, with a genre or "
+        "language, or station, with its name",
     )
     instead: str = Field(
         default="",
@@ -290,10 +291,10 @@ def music(dj: Dj) -> Tool[MusicArgs]:
                     args.query.strip() or "pop", args.kind, around.send, args.sounds or None
                 )
         except MusicFailed as e:
-            if args.kind in ("station", "style") and args.action == "play":
+            if args.kind in ("station", "radio", "style") and args.action == "play":
                 raise ToolFailed(str(e)) from e
             # Another song first, and radio if there is none, or if that failed too.
-            radio = f"kind style and query {args.instead.strip() or 'a genre like it'}"
+            radio = f"kind radio and query {args.instead.strip() or 'a genre like it'}"
             similar = "action next" if args.action == "play" and dj.has_more_like_it else radio
             raise ToolFailed(
                 f"{e} Nothing plays now. Say that it could not be played and why, in one short sentence, and "
@@ -304,7 +305,7 @@ def music(dj: Dj) -> Tool[MusicArgs]:
 
     return Tool(
         "music",
-        "Plays songs and internet radio on Luca, and controls them. For anything to listen to. "
+        "Plays songs, playlists and internet radio on Luca, and controls them. For anything to listen to. "
         "Pick something yourself if the user leaves it open."
         if dj.has_songs
         else "Plays internet radio on Luca, and controls it. For anything to listen to, such as a style, "
@@ -312,8 +313,16 @@ def music(dj: Dj) -> Tool[MusicArgs]:
         MusicArgs,
         run,
         Risk.READ,
-        40,
-        phrases=("play a song", "put on something", "next track", "radio", "sing", "stop the song"),
+        60,
+        phrases=(
+            "play a song",
+            "put on something",
+            "a playlist",
+            "next track",
+            "radio",
+            "sing",
+            "stop the song",
+        ),
     )
 
 

@@ -153,18 +153,18 @@ A step that fails twice is marked so, and the job goes on with what the others f
 
 ### Flow: playing music
 
-The radio half is built (`app/music`): the `music` tool looks up stations, tries up to ten of them at once and keeps those that really send sound, and Luca opens the best. If it fails, or drops out later, the next one takes over, up to three in a row. Songs are built too, except playlists: the queue is in `app/music/dj.py`, the search in `app/music/songs.py`, and Luca gets the sound itself (`sound/song.c`). If the song you named will not play, Luca says why and asks whether to play something similar. Later on, when nobody is talking, two dead songs in a row end in a station.
+The radio half is built (`app/music`): the `music` tool looks up stations, tries up to ten of them at once and keeps those that really send sound, and Luca opens the best. If it fails, or drops out later, the next one takes over, up to three in a row. One that had played for a minute is opened again first. Songs and YouTube playlists are built too, Luca's own lists are not: the queue is in `app/music/dj.py`, the search in `app/music/songs.py`, and Luca gets the sound itself (`sound/song.c`). If the song you named will not play, Luca says why and asks whether to play something similar. A song, album or playlist you named is all that plays. After an artist or a mood come more songs like it; there, two dead songs in a row end in a station. A mood or kind of music is one of YouTube Music's own playlists, because small stations far away often stall; stations are for when you say radio.
 
 ```mermaid
 flowchart TD
-  A["play_music(query)"] --> B{A station, or a kind of music?}
+  A["play_music(query)"] --> B{Did you say radio or station?}
   B -->|"yes"| R[Radio Browser: find a station]
   B -->|"no"| S[YouTube Music: search]
   S --> Q[Set the queue, send music.play with the song's id]
   Q --> P[Luca gets it from YouTube]
   P -->|fails twice| R
   R --> P2[Luca opens the station directly]
-  P --> E[It ends: the next song, or one like it]
+  P --> E[It ends: the next song. After an artist or a mood, one like it]
 ```
 
 ## 3. Core components
@@ -242,6 +242,7 @@ One conversation, from the wake word until 8 s of quiet or 15 min. When music wa
 - Core tools: `timer`, `alarm`, `stopwatch`, `settings`, `roll`, `undo`, `mood`, `music`, `web_search`, `find`, `job`; and `calendar`, `email`, `health` and `weather` with a Composio key.
 - Thinking is set to minimal. With Google's default, about one request in four was answered with "setting your timer" and no timer; with minimal, and told that words alone do nothing, none of 32 was.
 - Speech comes back as 16-bit, 24 kHz sound. On a Mac, on 24 December 2026, ten spoken questions were answered after 0.73 to 1.87 s, half of them within 0.9 s. A pause of 500 ms ends your turn; Google's own setting was about 0.3 s slower.
+- **You are never left wondering.** 0.4 s after your last word comes the thinking face, sent again for as long as the work goes on. Before a slow tool Luca says "On it" or "Let me check". Measured on a Mac on 27 December 2026, with 4 s for a song to start: the first word of an answer to "play…" came after about 1 s; before, only once the music was ready, after 7 to 9.
 - The live API is only at Google's `v1beta` address. The SDK's usual one, `v1`, answers 404.
 - After 1 s without an answer, the session turns on the thinking face by itself.
 - When you talk over Luca, it stops by itself and says so with `interrupt`, as for a tap. The session drops the rest of that answer.
@@ -285,18 +286,18 @@ The helper finds songs and decides what comes next. Luca gets the sound itself, 
 
 | Part | Job |
 | --- | --- |
-| `songs.py` | Searches songs, artists and albums on YouTube Music, and gets songs like this one, with ytmusicapi. Signed out, always |
+| `songs.py` | Searches songs, artists, albums, playlists and moods on YouTube Music, opens a public playlist by its link, and gets songs like this one, with ytmusicapi. Signed out, always |
 | `radio.py` | Finds a station Luca can play. Used on request, and when songs fail |
 | `dj.py` | What is playing and what comes next |
 | `styles.py` | Which of eight styles a song or station has, from a station's tags or by asking Groq, for Luca's face |
-| Playlists | Planned. Luca's own lists: create, rename, reorder, add, remove. Import a public YouTube Music playlist by its link |
+| Playlists | Planned. Luca's own lists: create, rename, reorder, add, remove. Import a public YouTube Music playlist |
 
 Rules:
 
 - **The helper owns the queue; Luca owns the sound.** Luca plays one link and reports `started`, `ended` or `failed`. The helper answers with the next song.
 - **A song's link is `youtube:` and its id.** `sound/song.c` on Luca asks YouTube for a visitor name and then for the song's address, and gets the sound in pieces of 100 KB, up to 40 s ahead. Sound of about 48 kbps comes first: about 22 MB an hour, none of it through Render.
 - **A pause closes the link.** Going on opens it again from the same second.
-- **Refusals.** YouTube sometimes stops giving a song halfway. Luca then asks for a new address and goes on from the same byte. If that fails too the song is skipped, and after two skips in a row radio plays.
+- **Refusals.** YouTube sometimes stops giving a song halfway. Luca then asks for a new address and goes on from the same byte. If that fails too the song is skipped, and after two skips in a row radio plays, unless you had named what to play.
 - **Songs over 20 min** are left out.
 - **No Google account** is ever connected, and there are no proxies or cookies to get around blocks. If YouTube refuses Luca, radio plays.
 
@@ -334,7 +335,7 @@ No Redis: one user on one service has nothing to share between processes.
 ## 6. Deployment and infrastructure
 
 - **Helper:** one Docker service on Render's free plan, in Singapore. Image: Python 3.12. With a tenth of a processor, answers were as quick as without a limit.
-- **Staying awake:** an outside monitor calls `/health` every 5 min, because the free plan sleeps after 15. One service uses at most 744 of the 750 free hours.
+- **Staying awake:** an outside monitor calls `/health` every 5 min, because the free plan sleeps after 15. `/v1/status` tells whether it really does: `health_visits` has who came, when last and how often. Render's own checks are in there too and don't count. One service uses at most 744 of the 750 free hours.
 - **Keeping Supabase awake:** the helper deletes old chats once a day, which counts as use.
 - **Deploying:** push to the branch Render follows. Tests run first in GitHub Actions. Deploying ends any conversation, so avoid it mid-chat.
 - **Logs:** one line per event with session, job and tool names. Never sound, transcripts, tokens or message text.

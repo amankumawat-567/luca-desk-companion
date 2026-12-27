@@ -109,13 +109,18 @@ class FakeLuca:
         self.dj, self.broken, self.silent = dj, broken.split(), silent
         self.sent: list[str] = []
         self.jobs: list[asyncio.Task[None]] = []
+        self.playing = ""
 
     async def send(self, message: FromHelper) -> None:
         if isinstance(message, MusicControl):
             self.sent.append(message.action)
+            if message.action == "stop" and self.playing:  # the real one says so too
+                self.jobs.append(asyncio.create_task(self.says("paused", self.playing)))
+                self.playing = ""
         elif isinstance(message, MusicPlay):
             id = message.track.track_id
             self.sent.append(id)
+            self.playing = id
             if not self.silent:
                 self.jobs.append(
                     asyncio.create_task(self.says("failed" if id in self.broken else "started", id))
@@ -160,3 +165,21 @@ async def test_a_station_that_drops_later_is_replaced() -> None:
     await luca.says("failed", "a")  # old news
     await luca.says("paused", "b")
     assert luca.sent == ["a", "b"]
+
+
+async def test_bad_stations_do_not_follow_each_other_for_ever() -> None:
+    dj = Dj(FakeRadio())
+    luca = FakeLuca(dj)
+    await dj.play("a b c d e", "radio", luca.send)
+    for id in ("a", "b", "c"):
+        await luca.says("failed", id)
+    assert luca.sent == ["a", "b", "c", "stop"]
+
+
+async def test_a_station_that_was_fine_is_opened_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    dj = Dj(FakeRadio())
+    luca = FakeLuca(dj)
+    await dj.play("a b", "radio", luca.send)
+    monkeypatch.setattr("app.music.dj.PLAYED_WELL_S", 0)
+    await luca.says("failed", "a")
+    assert luca.sent == ["a", "a"]

@@ -14,9 +14,10 @@ import pytest
 import uvicorn
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
-from app.device.messages import Music, StateChanged
+from app.device.messages import Music, ShowFace, StateChanged
 from app.main import create_app
 from app.music.radio import Radio, Station
+from app.music.songs import Songs
 from app.second_brain import Brain
 from app.session.conversation import Limits
 from app.session.live import Call, LiveFailed, LucaSaid, Speech, YouSaid
@@ -59,6 +60,7 @@ def start() -> Start:
             hello_within=0.3,
             brain=brain,
             radio=radio,
+            songs=Songs(object()),  # so that none of these go to the network
         )
         with sockets.socket() as listening:
             listening.bind(("127.0.0.1", 0))
@@ -109,7 +111,7 @@ async def test_a_timer_by_voice(start: Start) -> None:
 
 async def test_the_owner_plays_music(start: Start) -> None:
     async with start(radio=OneStation()) as helper, owner(helper) as web:
-        jazz = {"query": "jazz", "kind": "style"}
+        jazz = {"query": "jazz", "kind": "radio"}
         assert (await web.post("/v1/music/player/play", json=jazz)).json()["error"]["code"] == "luca_offline"
         async with helper.luca() as luca:
             await until(lambda: "welcome" in types(luca))
@@ -129,7 +131,9 @@ async def test_music_plays_and_the_chat_makes_room_for_it(start: Start) -> None:
     limits = Limits(tick=0.01, after_last_words=0.05)  # without this it would listen for 8 more seconds
     async with start(limits, radio=OneStation()) as helper, helper.luca() as luca:
         await talk(luca)
-        helper.live.do(YouSaid("Play jazz"), Call("g1", "music", {"action": "play", "query": "Jazz"}))
+        helper.live.do(
+            YouSaid("Play jazz"), Call("g1", "music", {"action": "play", "query": "Jazz", "kind": "radio"})
+        )
         await until(lambda: helper.live.answers)
         assert "Jazz FM" in helper.live.answers[0][1]["output"]
         assert luca.state.music and luca.state.music.playing
@@ -149,6 +153,47 @@ async def test_thinking_face_after_a_second(start: Start) -> None:
         await until(lambda: "voice.end" in types(luca))
         await asyncio.sleep(0.2)
         assert types(luca).count("face") == 1
+
+
+async def test_the_thinking_face_stays_while_a_tool_works(start: Start) -> None:
+    class Slow(OneStation):
+        async def find(self, query: str, kind: Any) -> list[Station]:
+            await asyncio.sleep(0.6)
+            return await super().find(query, kind)
+
+    limits = Limits(tick=0.01, thinking=0.05, thinking_shown=0.2)
+    async with start(limits, radio=Slow()) as helper, helper.luca() as luca:
+        await talk(luca)
+        helper.live.do(YouSaid("Play jazz"), Call("g1", "music", {"action": "play", "kind": "radio"}))
+        await until(lambda: luca.got[-1].type == "face")
+        helper.live.do(Speech(bytes(480)), LucaSaid("On it!"))  # and no end of it, as Google does
+        await until(lambda: "music.play" in types(luca))
+        assert types(luca)[types(luca).index("voice.start") :].count("face") >= 2
+
+
+async def test_a_sign_that_you_were_heard_before_the_words_are_known(start: Start) -> None:
+    async with start(Limits(tick=0.01, thinking=0.1)) as helper, helper.luca() as luca:
+        await talk(luca)
+        for _ in range(8):  # the end of "Hey Luca"
+            await luca.speak(LOUD)
+        await asyncio.sleep(0.2)
+        assert "face" not in types(luca)
+        for _ in range(12):
+            await luca.speak(LOUD)
+        await until(lambda: "face" in types(luca))
+        await luca.speak(LOUD)  # you were not done
+        await until(lambda: types(luca).count("face") == 2)
+        assert [m.seconds for m in luca.got if isinstance(m, ShowFace)] == [2, 0.5]
+        del helper
+
+
+async def test_the_status_tells_who_looks_in(start: Start) -> None:
+    async with start() as helper, owner(helper) as web:
+        for _ in range(2):
+            await web.get("/health", headers={"user-agent": "cron"})
+        found = (await web.get("/v1/status")).json()
+        assert found["up_s"] == 0
+        assert found["health_visits"] == {"cron": {"last_s_ago": 0, "every_s": 0, "longest_gap_s": 0}}
 
 
 async def test_hangs_up_after_quiet(start: Start) -> None:

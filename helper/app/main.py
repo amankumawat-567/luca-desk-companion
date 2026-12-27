@@ -56,6 +56,7 @@ from app.store.supabase import SupabaseStore
 from app.tools.base import Misses, Tool, ToolFailed
 from app.tools.catalogue import find
 from app.tools.core import CORE, PRETEND, forget_everything, music, tavily_search
+from app.visits import Visits
 
 log = logging.getLogger("luca")
 
@@ -74,7 +75,7 @@ def open_store(settings: Settings) -> Store:
 
 
 class PlayThis(BaseModel):
-    query: str = Field(min_length=1, max_length=100)
+    query: str = Field(min_length=1, max_length=300)  # a playlist may be given as a link
     kind: Kind = "song"
 
 
@@ -138,10 +139,15 @@ def create_app(
         )
     memory = Memory(store, brain)
     owner = Owner(Choices.at_first(settings), store, memory)
-    dj = Dj(radio or Radio(), songs or Songs(), sorter=Sorter(brain) if brain else None)
+    dj = Dj(
+        radio or Radio(),
+        songs or Songs(country=settings.music_country),
+        sorter=Sorter(brain) if brain else None,
+    )
     open_live = open_live or google_live(settings, lambda: owner.choices.voice)
     limits = limits or Limits()
     sign_in = SignIn()
+    visits = Visits()
     luca: LucaLink | None = None  # only one at a time
     loaded = jobs_loaded = False
     where: tzinfo | None = None  # Luca is, as it last told. The helper may run on another continent
@@ -307,7 +313,8 @@ def create_app(
         return _error(400, "bad_request", f"{'.'.join(map(str, first['loc'][1:]))}: {first['msg']}", False)
 
     @app.get("/health")
-    async def health() -> dict[str, bool]:
+    async def health(request: Request) -> dict[str, bool]:
+        visits.note(request.headers.get("user-agent"))
         return {"ok": True}
 
     @app.get("/health/db")
@@ -321,6 +328,7 @@ def create_app(
             "online": luca is not None,
             "luca": luca.status() if luca else None,
             "usage": await store.usage(),
+            **visits.status(),
         }
 
     app.include_router(routes(owner, memory, store, signed_in))
@@ -384,6 +392,7 @@ def create_app(
         log.info("connected firmware=%s", hello.firmware)
         if not loaded:
             meanwhile(load())
+        meanwhile(dj.warm_up())
         try:
             await link.send(Welcome(time=datetime.now().astimezone()))
             await link.serve()

@@ -23,9 +23,12 @@ class FakeYouTube:
 
     def __init__(self) -> None:
         self.asked = list[str]()
+        self.lists = dict[str, list[dict[str, Any]]]()
 
     def search(self, query: str, filter: str, limit: int) -> list[dict[str, Any]]:
         self.asked.append(filter)
+        if filter.endswith("playlists"):
+            return self.lists.get(filter, [])
         return (
             [{"browseId": None}, {"browseId": query}]
             if filter == "albums"
@@ -34,6 +37,12 @@ class FakeYouTube:
 
     def get_album(self, id: str) -> dict[str, Any]:
         return {"tracks": [row(i) for i in id.split()]}
+
+    def get_playlist(self, id: str, limit: int) -> dict[str, Any]:
+        self.asked.append(id)
+        if id == "shut":
+            raise KeyError("contents")
+        return {"tracks": [row(i) for i in id.split("-")[1:]]}
 
     def get_watch_playlist(self, id: str, limit: int) -> dict[str, Any]:
         self.asked.append("like")
@@ -53,10 +62,71 @@ def ids(luca: FakeLuca) -> list[str]:
     return [i.rstrip("_") for i in luca.sent]
 
 
+@pytest.mark.parametrize(("kind", "query"), [("song", "a b"), ("album", "a"), ("playlist", "mine")])
+async def test_what_you_named_is_all_that_plays(kind: Any, query: str) -> None:
+    dj, service = dj_with()
+    service.lists["playlists"] = [{"title": "Mine", "browseId": "VL-a"}]
+    luca = FakeLuca(dj)
+    await dj.play(query, kind, luca.send)
+    await luca.says("ended", luca.sent[0])
+    await asyncio.gather(*luca.jobs)
+    assert ids(luca) == ["a", "stop"] and "like" not in service.asked
+    await dj.next(luca.send)  # but you may ask for more
+    assert ids(luca) == ["a", "stop", "a-"]
+
+
+async def test_a_named_song_that_breaks_off_brings_nothing_else() -> None:
+    dj, _ = dj_with()
+    luca = FakeLuca(dj)
+    await dj.play("a", "song", luca.send)
+    await luca.says("failed", luca.sent[0])
+    assert ids(luca) == ["a", "stop"]
+
+
+async def test_a_playlist_plays_in_order_from_its_name_or_link() -> None:
+    dj, service = dj_with()
+    service.lists["playlists"] = [
+        {"title": "Road", "browseId": "VL-x"},
+        {"title": "Road Trip", "browseId": "VL-c-a-b"},
+    ]
+    luca = FakeLuca(dj)
+    await dj.play("road trip", "playlist", luca.send)
+    await luca.says("ended", luca.sent[0])
+    assert ids(luca) == ["c", "a"]
+    await dj.play("https://www.youtube.com/watch?v=abc&list=PL_________-d", "playlist", luca.send)
+    assert ids(luca)[-1] == "d"
+
+
+async def test_a_private_playlist_is_told() -> None:
+    dj, service = dj_with()
+    service.get_playlist = None  # type: ignore[method-assign, assignment]
+    with pytest.raises(MusicFailed, match="may be private"):
+        await dj.play("https://youtube.com/playlist?list=PL__________", "playlist", FakeLuca(dj).send)
+
+
+async def test_a_mood_is_a_playlist_and_radio_only_if_there_is_none() -> None:
+    dj, service = dj_with()
+    service.lists["featured_playlists"] = [
+        {"title": "Chill Christmas", "browseId": "VL-x"},
+        {"title": "Chill Gone", "browseId": None},
+        {"title": "Chill Shut", "browseId": "shut"},
+        {"title": "Deep Chill", "browseId": "VL-a-b"},
+    ]
+    luca = FakeLuca(dj)
+    await dj.play("chill", "style", luca.send)
+    await luca.says("ended", luca.sent[0])
+    assert sorted(ids(luca)) == ["a", "b"]
+    luca.broken = dead("a", "b").split()
+    assert await dj.play("chill", "style", luca.send) == "CHILL"
+    assert luca.sent[-2:] == ["stop", "chill"]
+    service.lists.clear()
+    assert await dj.play("jazz", "style", luca.send) == "JAZZ"
+
+
 async def test_songs_like_it_follow_and_are_found_in_time() -> None:
     dj, service = dj_with()
     luca = FakeLuca(dj)
-    assert await dj.play("a b", "song", luca.send) == "A Song by Xi"
+    assert await dj.play("a", "artist", luca.send) == "A Song by Xi"
     await until(lambda: len(dj._queue) == 2)
     await luca.says("ended", luca.sent[0])
     assert ids(luca) == ["a", "a-"]
@@ -134,7 +204,7 @@ async def test_a_stop_while_more_songs_are_being_found_counts() -> None:
         dj._queue.append(Song("late_______", "Late", 200))
 
     dj._add_more = slow  # type: ignore[method-assign]
-    await dj.play("a", "song", luca.send)
+    await dj.play("a", "artist", luca.send)
     late = asyncio.create_task(luca.says("ended", luca.sent[0]))
     await asyncio.sleep(0.01)
     await luca.says("paused", luca.sent[0])
@@ -165,7 +235,7 @@ async def test_something_similar_is_offered_when_a_song_cannot_be_had() -> None:
     luca = FakeLuca(dj, broken=dead("a", "a-", "a--"))
     with pytest.raises(ToolFailed, match="action next"):
         await ask(dj, luca, **wish)
-    with pytest.raises(ToolFailed, match="kind style"):
+    with pytest.raises(ToolFailed, match="kind radio"):
         await ask(dj, luca, action="next", instead="bollywood")
     dj, service = dj_with()
     service.search = lambda *a, **k: []  # type: ignore[method-assign]
@@ -199,7 +269,7 @@ async def test_the_style_goes_with_each_song() -> None:
             sent.append(message)
         await luca.send(message)
 
-    await dj.play("a", "song", send, "rock")
+    await dj.play("a", "artist", send, "rock")
     await until(lambda: len(dj._styles) == 2)
     assert brain.asked == ["1. Like it by Xi"]
     await dj.next(send)

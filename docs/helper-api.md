@@ -31,7 +31,7 @@ Both are open to anyone and say nothing more.
 | Method and path | Does |
 | --- | --- |
 | `GET /v1/device` | Upgrades to Luca's WebSocket. See [The socket](#the-socket) |
-| `GET /v1/status` | Is Luca online, its battery, version and page, and this month's use |
+| `GET /v1/status` | Is Luca online, its battery, version and page, and this month's use. `up_s`: since the helper started. `health_visits`: for each visitor of `/health`, `last_s_ago`, `every_s` (the usual gap) and `longest_gap_s` |
 
 ### Settings and memory
 
@@ -84,7 +84,7 @@ An app's key is never sent here. It is added to Render's settings, and `POST /v1
 | `POST /v1/music/lists/{list_id}/tracks` | Adds a song |
 | `DELETE /v1/music/lists/{list_id}/tracks/{position}` | Removes one |
 | `GET /v1/music/player` | What is playing, and what is next |
-| `POST /v1/music/player/play` | `{"query": …}`, `{"track_id": …}` or `{"list_id": …, "shuffle": true}` |
+| `POST /v1/music/player/play` | `{"query": …, "kind": …}`, with `kind` one of `song`, `artist`, `album`, `playlist` (a name or a link), `style`, `radio` or `station`. Planned: `{"track_id": …}` or `{"list_id": …, "shuffle": true}` |
 | `POST /v1/music/player/{action}` | `pause`, `resume`, `next` or `previous` |
 | `PATCH /v1/music/player` | `shuffle`, `repeat` (`off`, `one`, `all`), `keep_going` |
 
@@ -252,6 +252,7 @@ Read from the environment. The helper stops at start-up if a required one is mis
 | `HOST`, `PORT` | No | Who can reach it: `127.0.0.1` is only this computer, `0.0.0.0` your whole network. `8010` |
 | `VOICE` | No | One of Google's voices: `Leda` |
 | `DATA_FILE` | No | Where SQLite keeps things: `data/luca.db` |
+| `MUSIC_COUNTRY` | No | Whose music comes first on YouTube Music, as two letters. `IN` unless set |
 | `PRETEND_TOOLS` | No | `true` adds a tool that only pretends to send messages |
 | `VOICE_MODEL`, `VOICE_MODEL_BACKUP` | No | `gemini-4-live`, `gemini-3.8-live` |
 | `JOB_MODEL`, `JOB_MODEL_BACKUP` | No | `openai/gpt-oss-120b`, `qwen/qwen3.8-27b` |

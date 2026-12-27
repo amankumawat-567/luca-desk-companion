@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     web_search: Literal["tavily", "google"] = "tavily"
     data_file: Path = Path("data/luca.db")
     pretend_tools: bool = False
+    music_country: str = Field(default="IN", pattern=r"^[A-Z]{2}$")  # whose music comes first
 
     @field_validator("device_token", "owner_token", "link_secret")
     @classmethod
