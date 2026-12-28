@@ -365,7 +365,7 @@ Limits were checked on 24 December 2026 and can change.
 
 ## 8. Development and testing environment
 
-**Firmware (built):** see the [README](README.md#building-it). Most logic is tested on a computer with `firmware/luca/host_test/run.sh`. `idf.py -DLUCA_SELFTEST=1 build` makes a build that tests itself.
+**Firmware (built):** see the [README](README.md#1-put-luca-on-the-board). Most logic is tested on a computer with `firmware/luca/host_test/run.sh`. `idf.py -DLUCA_SELFTEST=1 build` makes a build that tests itself.
 
 **Helper:** Python 3.12 with `uv`; see its [README](helper/README.md). It runs on your computer with SQLite and a pretend Luca that uses the computer's microphone and speakers, so most work needs neither the board nor Render.
 
